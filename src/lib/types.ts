@@ -1,0 +1,383 @@
+export type ChatRole = "user" | "assistant" | "mentor" | "system";
+
+export type ChatMessage = {
+  id: string;
+  role: ChatRole;
+  text: string;
+  meta?: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type DiscoveryStep = { title: string; status: "current" | "complete" | "upcoming"; note?: string };
+
+export type Notes = {
+  known: string[];
+  assumptions: string[];
+  discoveries: string[];
+  corrections: string[];
+  questions: string[];
+};
+
+export type Controls = {
+  difficulty: number;
+  depth: number;
+  length: number;
+  examples: number;
+  visuals: boolean;
+  socratic: boolean;
+  practice: number;
+  style: string;
+};
+
+export type SourceDoc = { id: string; name: string; kind: string; excerpt: string };
+
+export type Finding = { kind: "fact" | "opinion" | "assumption" | "hypothesis" | "uncertainty"; text: string };
+
+export type Roadmap = {
+  summary: string;
+  requiredKnowledge: { item: string; why: string; status: string }[];
+  technicalSkills: { item: string; why: string }[];
+  practicalSkills: { item: string; why: string }[];
+  prerequisites: string[];
+  projects: { item: string; outcome: string }[];
+  experiences: string[];
+  milestones: { title: string; description: string; hint: string }[];
+};
+
+export type FileNode = { path: string; language: string; content: string };
+
+export type ForgeVersion = { id: string; label: string; note: string; createdAt: string; files: FileNode[] };
+
+export type AssessmentItem = { id: string; type: string; prompt: string; rubric: string; key: string; concept?: string };
+
+export type AssessmentResult = { itemId: string; answer: string; score: number | null; feedback: string };
+
+export type AssessmentReport = {
+  strengths: string[];
+  weaknesses: string[];
+  nextSteps: string[];
+  independence: string;
+};
+
+export type MissionStep = {
+  id: string;
+  title: string;
+  environment: "absorb" | "brainstorm" | "forge" | "assessment";
+  requirement: string;
+  keyword?: string;
+  done: boolean;
+  evidence: string;
+};
+
+export type SimSeries = { label: string; points: { x: number; y: number }[] };
+
+export type SimResult = {
+  model: string;
+  summary: string;
+  equation: string;
+  series: SimSeries[];
+  metrics: { label: string; value: string }[];
+};
+
+export type AgentDefinition = {
+  id: string;
+  name: string;
+  purpose: string;
+  capabilities: string[];
+  accent: string;
+};
+
+export type AgentConfigEntry = {
+  enabled: boolean;
+  instruction: string;
+  tier: "fast" | "strong";
+  provider?: "auto" | "openai" | "anthropic";
+  providerId?: string;
+  model?: string;
+  tools?: ("transcript" | "shared-memory" | "calculator")[];
+};
+
+export type AgentConfig = Record<string, AgentConfigEntry>;
+
+export type CoverageObjective = {
+  id: string;
+  title: string;
+  essential: boolean;
+  status: "unexplored" | "exploring" | "derived" | "formalized";
+};
+
+export type DiscoveryExperiment = {
+  id: string;
+  model: string;
+  modelName: string;
+  params: Record<string, number>;
+  summary: string;
+  metrics: { label: string; value: string }[];
+  prediction: string;
+  createdAt: string;
+};
+
+export type Formalization = {
+  terminology: string[];
+  equations: string[];
+  explanation: string;
+  evidence: string[];
+  comparison: string;
+  at: string;
+};
+
+export type DiscoveryAssessment = {
+  retrieval: string[];
+  applications: string[];
+  rubric: string;
+  answers: { prompt: string; answer: string; feedback: string }[];
+  done: boolean;
+  score: number | null;
+};
+
+export type DiscoveryState = {
+  stage: number;
+  hintLevel: number;
+  objectives: CoverageObjective[];
+  prerequisites: { item: string; status: "unknown" | "ready" | "needs-work"; note: string }[];
+  observations: string[];
+  predictions: string[];
+  assumptions: string[];
+  discoveries: string[];
+  misconceptions: string[];
+  experiments: DiscoveryExperiment[];
+  verdicts: { verdict: string; note: string; stage: number; at: string }[];
+  formalization: Formalization | null;
+  assessment: DiscoveryAssessment | null;
+};
+
+export type AbsorbSessionRecord = {
+  id: string;
+  topic: string;
+  goal: string;
+  mode: string;
+  messages: ChatMessage[];
+  controls: Controls;
+  sources: SourceDoc[];
+  concepts: string[];
+  discovery: DiscoveryState | null;
+  updatedAt: string;
+};
+
+export type SimSpecVariable = {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  default: number;
+  unit?: string;
+};
+
+export type SimSpecSeries = { key?: string; label: string; expression: string; unit?: string };
+
+export type SimConstraint = {
+  target: string;
+  nonNegative?: boolean;
+  min?: number;
+  max?: number;
+  note?: string;
+};
+
+export type SimSpec = {
+  version: number;
+  title: string;
+  request: string;
+  domain: string;
+  summary: string;
+  kind: "function" | "ode";
+  axis: { label: string; min: number; max: number; samples: number };
+  parameters: SimSpecVariable[];
+  state: SimSpecVariable[];
+  series: SimSpecSeries[];
+  constraints?: SimConstraint[];
+  explanation: string;
+  assumptions: string[];
+  limitations: string[];
+  unsupported: boolean;
+  unsupportedReason: string;
+};
+
+export type SimComplexity = "simple" | "standard" | "complex";
+
+export type SimAgentId =
+  | "sim_director"
+  | "domain_expert"
+  | "model_architect"
+  | "sim_engineer"
+  | "viz_designer"
+  | "sim_verifier";
+
+export type SimDirectorPlan = {
+  complexity: SimComplexity;
+  objective: string;
+  domain: string;
+  assignedAgents: SimAgentId[];
+  skippedAgents: { agent: SimAgentId; reason: string }[];
+  rationale: string;
+};
+
+export type SimDomainAnalysis = {
+  domain: string;
+  principles: string[];
+  governingRelationships: string[];
+  constraints: SimConstraint[];
+  edgeCases: string[];
+  expectedBehavior: string;
+};
+
+export type SimVizView = "curve" | "phase" | "diagram" | "sensitivity";
+
+export type SimVizNode = {
+  id: string;
+  label: string;
+  kind: "state" | "parameter" | "output";
+  unit?: string;
+};
+
+export type SimVizLink = {
+  from: string;
+  to: string;
+  polarity: "positive" | "negative" | "nonlinear";
+  label?: string;
+};
+
+export type SimVizPreset = {
+  label: string;
+  description: string;
+  params: Record<string, number>;
+};
+
+export type SimVizAnnotation = {
+  label: string;
+  axis: "x" | "y";
+  value: number;
+};
+
+export type SimVizConfig = {
+  defaultView: SimVizView;
+  views: SimVizView[];
+  phaseAxes?: { x: string; y: string } | null;
+  nodes: SimVizNode[];
+  links: SimVizLink[];
+  presets: SimVizPreset[];
+  annotations: SimVizAnnotation[];
+  summary: string;
+};
+
+export type SimVerificationCheck = {
+  name: string;
+  passed: boolean;
+  detail: string;
+};
+
+export type SimVerificationReport = {
+  approved: boolean;
+  status: "verified" | "mathematically-verified" | "rejected";
+  scientificAccuracyVerified: boolean;
+  accuracyStatement: string;
+  checks: SimVerificationCheck[];
+  issues: string[];
+  sendBackTo?: "model_architect" | "sim_engineer" | null;
+  revisionRounds: number;
+  verifiedAt: string;
+};
+
+export type SimAgentStepRecord = {
+  step: number;
+  round: number;
+  agent: SimAgentId;
+  agentName: string;
+  role: string;
+  status: "completed" | "skipped" | "sent-back" | "rejected" | "local-fallback";
+  summary: string;
+  output: Record<string, unknown>;
+  durationMs: number;
+  provider: string;
+};
+
+export type SimAgentTrace = {
+  complexity: SimComplexity;
+  assignedAgents: SimAgentId[];
+  skippedAgents: { agent: SimAgentId; reason: string }[];
+  revisionRounds: number;
+  steps: SimAgentStepRecord[];
+};
+
+export type SimVersionSnapshot = {
+  version: number;
+  title: string;
+  note: string;
+  spec: SimSpec;
+  viz: SimVizConfig | null;
+  verification: SimVerificationReport | null;
+  createdAt: string;
+};
+
+export type SimLearningMessage = {
+  id: string;
+  role: "user" | "agent";
+  agent?: string;
+  agentName?: string;
+  kind?: "question" | "explanation" | "modification";
+  text: string;
+  createdAt: string;
+};
+
+export type SimExperimentConfig = { id: string; label: string; params: Record<string, number>; createdAt: string };
+
+export type GeneratedSimulationRecord = {
+  id: string;
+  userId: string;
+  title: string;
+  request: string;
+  spec: SimSpec;
+  viz?: SimVizConfig | null;
+  verification?: SimVerificationReport | null;
+  collaboration?: SimAgentTrace | null;
+  versions?: SimVersionSnapshot[];
+  chat?: SimLearningMessage[];
+  imports?: ImportedSource[];
+  version: number;
+  modelSource: string;
+  experiments: SimExperimentConfig[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/* ----------------------- shared memory ("shared brain") ----------------------- */
+
+export type MemoryKind = "absorb" | "brainstorm" | "forge" | "simulation" | "vault";
+
+export type MemoryRef = { kind: MemoryKind; id: string };
+
+export type MemoryItem = {
+  kind: MemoryKind;
+  id: string;
+  title: string;
+  subtitle: string;
+  snippet: string;
+  updatedAt: string;
+};
+
+export type EquationCandidate = {
+  text: string;
+  /** true when the equation compiles on its own in the safe simulation grammar */
+  ready: boolean;
+};
+
+/** A frozen, size-capped digest of one of the user's own sessions, kept as provenance. */
+export type ImportedSource = {
+  kind: MemoryKind;
+  id: string;
+  title: string;
+  subtitle: string;
+  digest: string;
+  equations: EquationCandidate[];
+  importedAt: string;
+};

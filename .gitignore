@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+.env
+.env.*
+!.env.example
+.gr0tr1x/
+*.log
+.DS_Store
+/visual-review/
