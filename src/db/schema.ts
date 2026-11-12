@@ -356,3 +356,45 @@ export const debates = pgTable("debates", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+
+export const projects = pgTable("projects", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  goal: text("goal").notNull().default(""),
+  mode: text("mode").notNull().default("builder"),
+  status: text("status").notNull().default("active"),
+  personality_name: text("personality_name").notNull().default("default"),
+  personality_role: text("personality_role").notNull().default("assistant"),
+  personality_traits: text("personality_traits").notNull().default("analytical"),
+  personality_instructions: text("personality_instructions").notNull().default(""),
+  personality_style: text("personality_style").notNull().default("clear"),
+  personality_goals: text("personality_goals").notNull().default(""),
+  personality_restrictions: text("personality_restrictions").notNull().default(""),
+  files: jsonb("files").notNull().default([]),
+  skills: jsonb("skills").notNull().default([]),
+  agents: jsonb("agents").notNull().default([]),
+  tools: jsonb("tools").notNull().default([]),
+  model_preferences: jsonb("model_preferences").notNull().default({}),
+  created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  config_version: integer("config_version").notNull().default(1)
+});
+// Tasks table — per-project work items with inherited project context
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  instructions: text("instructions").notNull().default(""),
+  personality_name: text("personality_name").notNull().default("default"),
+  personality_role: text("personality_role").notNull().default("assistant"),
+  personality_traits: text("personality_traits").notNull().default("analytical"),
+  personality_style: text("personality_style").notNull().default("clear"),
+  personality_goals: text("personality_goals").notNull().default(""),
+  personality_restrictions: text("personality_restrictions").notNull().default(""),
+  status: text("status").notNull().default("active"),
+  created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

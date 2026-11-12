@@ -36,6 +36,15 @@ type Project = {
   history: ForgeVersion[];
   messages: ChatMessage[];
   updatedAt: string;
+  // Project Personality & Instructions
+  personalityName: string;
+  personalityRole: string;
+  personalityTraits: string;
+  personalityInstructions: string;
+  personalityStyle: string;
+  personalityGoals: string;
+  personalityRestrictions: string;
+  personalityTechnicalPreferences: string[];
 };
 
 export default function ForgePage() {
@@ -52,14 +61,64 @@ export default function ForgePage() {
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [personality, setPersonality] = useState({
+    personalityName: "default",
+    personalityRole: "assistant",
+    personalityTraits: "analytical",
+    personalityInstructions: "",
+    personalityStyle: "clear",
+    personalityGoals: "",
+    personalityRestrictions: "",
+    personalityTechnicalPreferences: [] as string[],
+  });
 
   async function load() {
     try {
       const rows = await api<Project[]>("forge");
       setProjects(rows);
       setActive((prev) => prev ?? rows[0] ?? null);
+      if (rows.length > 0 && rows[0].personalityInstructions) {
+        setPersonality({
+          personalityName: rows[0].personalityName,
+          personalityRole: rows[0].personalityRole,
+          personalityTraits: rows[0].personalityTraits,
+          personalityInstructions: rows[0].personalityInstructions,
+          personalityStyle: rows[0].personalityStyle,
+          personalityGoals: rows[0].personalityGoals,
+          personalityRestrictions: rows[0].personalityRestrictions,
+          personalityTechnicalPreferences: rows[0].personalityTechnicalPreferences,
+        });
+      }
     } catch (err) {
       setError((err as Error).message);
+    }
+  }
+
+  // Personality API functions
+  async function fetchPersonality() {
+    try {
+      const result: Record<string, unknown> = await api("forgePersonality", { action: "get" });
+      setPersonality({ personalityName: String(result?.personalityName ?? "default"), personalityRole: String(result?.personalityRole ?? "assistant"), personalityTraits: String(result?.personalityTraits ?? "analytical"), personalityInstructions: String(result?.personalityInstructions ?? ""), personalityStyle: String(result?.personalityStyle ?? "clear"), personalityGoals: String(result?.personalityGoals ?? ""), personalityRestrictions: String(result?.personalityRestrictions ?? ""), personalityTechnicalPreferences: Array.isArray(result?.personalityTechnicalPreferences) ? result.personalityTechnicalPreferences : [] });
+    } catch (err) {
+      console.error("Failed to fetch personality:", err);
+    }
+  }
+
+  async function updatePersonality(body: Record<string, unknown>) {
+    try {
+      const result: Record<string, unknown> = await api("forgePersonality", { action: "update", body: body });
+      setPersonality({ personalityName: String(result?.personalityName ?? "default"), personalityRole: String(result?.personalityRole ?? "assistant"), personalityTraits: String(result?.personalityTraits ?? "analytical"), personalityInstructions: String(result?.personalityInstructions ?? ""), personalityStyle: String(result?.personalityStyle ?? "clear"), personalityGoals: String(result?.personalityGoals ?? ""), personalityRestrictions: String(result?.personalityRestrictions ?? ""), personalityTechnicalPreferences: Array.isArray(result?.personalityTechnicalPreferences) ? result.personalityTechnicalPreferences : [] });
+    } catch (err) {
+      console.error("Failed to update personality:", err);
+    }
+  }
+
+  async function resetPersonality() {
+    try {
+      const result: Record<string, unknown> = await api("forgePersonality", { action: "reset" });
+      setPersonality({ personalityName: String(result?.personalityName ?? "default"), personalityRole: String(result?.personalityRole ?? "assistant"), personalityTraits: String(result?.personalityTraits ?? "analytical"), personalityInstructions: String(result?.personalityInstructions ?? ""), personalityStyle: String(result?.personalityStyle ?? "clear"), personalityGoals: String(result?.personalityGoals ?? ""), personalityRestrictions: String(result?.personalityRestrictions ?? ""), personalityTechnicalPreferences: Array.isArray(result?.personalityTechnicalPreferences) ? result.personalityTechnicalPreferences : [] });
+    } catch (err) {
+      console.error("Failed to reset personality:", err);
     }
   }
 
@@ -286,6 +345,38 @@ export default function ForgePage() {
                   )}
                 </Panel>
               </div>
+
+              <Panel>
+                <h3 className="gx-panel-title">Project Personality</h3>
+                <p className="gx-panel-subtitle">AI personality and instructions for this project</p>
+                <div className="gx-personality-grid">
+                  <div className="gx-personality-field">
+                    <label>Name <input type="text" value={personality.personalityName} onChange={(e) => setPersonality({ ...personality, personalityName: e.target.value })} /></label>
+                  </div>
+                  <div className="gx-personality-field">
+                    <label>Role <input type="text" value={personality.personalityRole} onChange={(e) => setPersonality({ ...personality, personalityRole: e.target.value })} /></label>
+                  </div>
+                  <div className="gx-personality-field">
+                    <label>Traits <input type="text" value={personality.personalityTraits} onChange={(e) => setPersonality({ ...personality, personalityTraits: e.target.value })} /></label>
+                  </div>
+                </div>
+                <textarea
+                  className="gx-personality-textarea"
+                  value={personality.personalityInstructions}
+                  onChange={(e) => setPersonality({ ...personality, personalityInstructions: e.target.value })}
+                  placeholder="Enter custom instructions for the AI in this project..."
+                  rows={4}
+                  maxLength={10000}
+                />
+                <div className="gx-personality-actions">
+                  <button className="gx-btn gx-btn-secondary" onClick={() => resetPersonality()}>
+                    Reset to default
+                  </button>
+                  <button className="gx-btn gx-btn-primary" onClick={() => updatePersonality({ personalityName: personality.personalityName, personalityRole: personality.personalityRole, personalityTraits: personality.personalityTraits, personalityInstructions: personality.personalityInstructions, personalityStyle: personality.personalityStyle, personalityGoals: personality.personalityGoals, personalityRestrictions: personality.personalityRestrictions, personalityTechnicalPreferences: personality.personalityTechnicalPreferences })}>
+                    Save personality
+                  </button>
+                </div>
+              </Panel>
 
               <Panel className="gx-chat-panel">
                 <ChatThread

@@ -21,6 +21,7 @@ import {
   reviewItems,
   simulations,
   transferChallenges,
+  projects,
   users,
   vaultItems,
 } from "@/db/schema";
@@ -1973,6 +1974,148 @@ async function vaultDelete(ctx: Ctx) {
   return { ok: true };
 }
 
+/* ------------------------------- projects ---------------------------------- */
+
+async function projectsCreate(ctx: Ctx) {
+  const body = parse(
+    z.object({
+      name: z.string().min(2).max(200),
+      goal: z.string().max(500).optional(),
+      mode: z.enum(["absorb", "brainstorm", "forge"]).default("builder"),
+      status: z.enum(["active", "archived", "deleted"]).default("active"),
+      personality_name: z.string().max(50).default("default"),
+      personality_role: z.string().max(50).default("assistant"),
+      personality_traits: z.string().max(50).default("analytical"),
+      personality_instructions: z.string().max(2000).optional(),
+      personality_style: z.enum(["clear", "concise", "detailed"]).default("clear"),
+      personality_goals: z.string().max(500).optional(),
+      personality_restrictions: z.string().max(2000).optional(),
+      files: z.array(z.object({
+        path: z.string().max(500),
+        language: z.string().max(50),
+        content: z.string().optional(),
+      })).default([]),
+      skills: z.array(z.string().max(100)).default([]),
+      agents: z.array(z.string().max(50)).default([]),
+      tools: z.array(z.string().max(50)).default([]),
+      model_preferences: z.record(z.string()).default({}),
+    }),
+    ctx.body,
+  );
+  const [project] = await db
+    .insert(projects)
+    .values({
+      userId: ctx.user.id,
+      name: body.name,
+      goal: body.goal ?? "",
+      mode: body.mode,
+      status: body.status,
+      personality_name: body.personality_name,
+      personality_role: body.personality_role,
+      personality_traits: body.personality_traits,
+      personality_instructions: body.personality_instructions ?? "",
+      personality_style: body.personality_style,
+      personality_goals: body.personality_goals ?? "",
+      personality_restrictions: body.personality_restrictions ?? "",
+      files: JSON.stringify(body.files),
+      skills: JSON.stringify(body.skills),
+      agents: JSON.stringify(body.agents),
+      tools: JSON.stringify(body.tools),
+      model_preferences: JSON.stringify(body.model_preferences),
+      config_version: 1,
+    })
+    .returning();
+  return { project: project[0] };
+}
+
+async function projectsUpdate(ctx: Ctx) {
+  const [existing] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, ctx.id), eq(projects.userId, ctx.user.id)));
+  if (!existing) throw new HttpError(404, "Project not found.");
+
+  const body = parse(
+    z.object({
+      name: z.string().min(2).max(200).optional(),
+      goal: z.string().max(500).optional(),
+      mode: z.enum(["absorb", "brainstorm", "forge"]).optional(),
+      status: z.enum(["active", "archived", "deleted"]).optional(),
+      personality_name: z.string().max(50).optional(),
+      personality_role: z.string().max(50).optional(),
+      personality_traits: z.string().max(50).optional(),
+      personality_instructions: z.string().max(2000).optional(),
+      personality_style: z.enum(["clear", "concise", "detailed"]).optional(),
+      personality_goals: z.string().max(500).optional(),
+      personality_restrictions: z.string().max(2000).optional(),
+      files: z.array(z.object({
+        path: z.string().max(500),
+        language: z.string().max(50),
+        content: z.string().optional(),
+      })).optional(),
+      skills: z.array(z.string().max(100)).optional(),
+      agents: z.array(z.string().max(50)).optional(),
+      tools: z.array(z.string().max(50)).optional(),
+      model_preferences: z.record(z.string()).optional(),
+    }),
+    ctx.body,
+  );
+
+  const changes: Record<string, unknown> = { updatedAt: new Date() };
+  if (typeof body.name === "string") changes.name = body.name;
+  if (typeof body.goal === "string") changes.goal = body.goal;
+  if (body.mode !== undefined) changes.mode = body.mode;
+  if (body.status !== undefined) changes.status = body.status;
+  if (typeof body.personality_name === "string") changes.personality_name = body.personality_name;
+  if (typeof body.personality_role === "string") changes.personality_role = body.personality_role;
+  if (typeof body.personality_traits === "string") changes.personality_traits = body.personality_traits;
+  if (typeof body.personality_instructions === "string") changes.personality_instructions = body.personality_instructions;
+  if (body.personality_style !== undefined) changes.personality_style = body.personality_style;
+  if (typeof body.personality_goals === "string") changes.personality_goals = body.personality_goals;
+  if (typeof body.personality_restrictions === "string") changes.personality_restrictions = body.personality_restrictions;
+  if (Array.isArray(body.files)) changes.files = JSON.stringify(body.files);
+  if (Array.isArray(body.skills)) changes.skills = JSON.stringify(body.skills);
+  if (Array.isArray(body.agents)) changes.agents = JSON.stringify(body.agents);
+  if (Array.isArray(body.tools)) changes.tools = JSON.stringify(body.tools);
+  if (typeof body.model_preferences === "object") changes.model_preferences = JSON.stringify(body.model_preferences);
+
+  const [updated] = await db
+    .update(projects)
+    .set(changes)
+    .where(eq(projects.id, ctx.id))
+    .returning();
+  return { project: updated[0] };
+}
+
+async function projectsDelete(ctx: Ctx) {
+  const [existing] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, ctx.id), eq(projects.userId, ctx.user.id)));
+  if (!existing) throw new HttpError(404, "Project not found.");
+  await db.delete(projects).where(eq(projects.id, ctx.id));
+  return { ok: true };
+}
+
+async function projectsGet(ctx: Ctx) {
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, ctx.id), eq(projects.userId, ctx.user.id)));
+  if (!project) throw new HttpError(404, "Project not found.");
+  return { project };
+}
+
+async function projectsList(ctx: Ctx) {
+  const rows = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.userId, ctx.user.id))
+    .orderBy(desc(projects.updatedAt))
+    .limit(50);
+  return { projects: rows };
+}
+
 /* ------------------------------- portfolio --------------------------------- */
 
 async function portfolioRoute(ctx: Ctx) {
@@ -2387,6 +2530,19 @@ export async function dispatch(ctx: Ctx): Promise<unknown> {
       if (ctx.action === "update") return vaultUpdate(ctx);
       if (ctx.action === "delete") return vaultDelete(ctx);
       return vaultList(ctx);
+
+    case "projects":
+      if (ctx.action === "create") return projectsCreate(ctx);
+      if (ctx.action === "update") return projectsUpdate(ctx);
+      if (ctx.action === "delete") return projectsDelete(ctx);
+      if (ctx.action === "get") return projectsGet(ctx);
+      if (ctx.action === "list") return projectsList(ctx);
+      return projectsList(ctx);
+    case "tasks":
+      if (ctx.action === "create") return tasksCreate(ctx);
+      if (ctx.action === "list") return tasksList(ctx);
+      if (ctx.id) return loadSession(ctx, tasksTable);
+      return tasksList(ctx);
     case "portfolio":
       return portfolioRoute(ctx);
     case "agents":

@@ -1,0 +1,20 @@
+CREATE TABLE preferences (
+  user_id uuid PRIMARY KEY NOT NULL,
+  difficulty integer DEFAULT 3 NOT NULL,
+  depth integer DEFAULT 3 NOT NULL,
+  length integer DEFAULT 3 NOT NULL,
+  examples integer DEFAULT 2 NOT NULL,
+  visuals boolean DEFAULT true NOT NULL,
+  socratic boolean DEFAULT true NOT NULL,
+  practice integer DEFAULT 3 NOT NULL,
+  style text DEFAULT 'clear' NOT NULL,
+  theme text DEFAULT 'light' NOT NULL,
+  reduced_motion boolean DEFAULT false NOT NULL,
+  modes jsonb DEFAULT '{}'::jsonb NOT NULL,
+  default_provider_id text DEFAULT '' NOT NULL,
+  provider_fallbacks jsonb DEFAULT '[]'::jsonb NOT NULL,
+  model_routes jsonb DEFAULT '{}'::jsonb NOT NULL,
+  agent_config jsonb DEFAULT '{}'::jsonb NOT NULL,
+  custom_lenses jsonb DEFAULT '[]'::jsonb NOT NULL,
+  updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
