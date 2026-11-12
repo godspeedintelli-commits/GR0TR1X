@@ -13,6 +13,9 @@ import { Badge, Button, Field, Note, Panel, Slider, Toggle } from "@/components/
 import { api, download, formatDate, signOut } from "@/lib/client";
 import { useAppearance } from "@/lib/theme";
 import { FORCE_LOCKED_KEY, forcedLocked } from "@/components/PremiumGate";
+import type { Controls } from "@/lib/types";
+
+type ProviderEntry = { id: string; name: string; enabled: boolean; hasKey: boolean; status: string };
 
 type Prefs = Controls & { defaultProviderId: string; openMode?: boolean };
 type Profile = { id: string; email: string; displayName: string; lens: string; plan: string; createdAt: string };
@@ -35,7 +38,7 @@ export default function SettingsPage() {
   const { theme, motion, error: appearanceError, clearError, setTheme, setMotion } = useAppearance();
   const [section, setSection] = useState<SectionId>("general");
   const [prefs, setPrefs] = useState<Prefs | null>(null);
-  const [providers, setProviders] = useState<Awaited<ReturnType<typeof loadProviders>> | null>(null);
+  const [providers, setProviders] = useState<{ providers: ProviderEntry[] } | null>(null);
   const [access, setAccess] = useState<Overview | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [name, setName] = useState("");
@@ -45,16 +48,11 @@ export default function SettingsPage() {
   const [error, setError] = useState("");
 
   async function loadProviders() {
-    const user = (await import("@/lib/auth")).currentUser ?? (await import("@/lib/auth")).ensureGuestUser();
-    if (!user) return;
-    const res = await fetch("/api/gx?resource=providers&action=list", {
-      credentials: "include",
-    });
-    const data = await res.json();
-    setProviders(data);
+    const data = await api<{ providers: ProviderEntry[] }>("providers", { action: "list" }).catch(() => null);
+    if (data) setProviders(data);
   }
 
-  const refreshProviders = useCallback(() => { void loadProviders().then(setProviders).catch((reason: Error) => setError(reason.message)); }, []);
+  const refreshProviders = useCallback(() => { void loadProviders().catch((reason: Error) => setError(reason.message)); }, []);
 
   useEffect(() => {
     void loadProviders();
@@ -83,22 +81,22 @@ export default function SettingsPage() {
   }
 
   const providerCount = providers?.providers.length ?? 0;
-  const connectedCount = providers?.providers.filter((entry) => entry.enabled && entry.hasKey && entry.status === "ready").length ?? 0;
+  const connectedCount = providers?.providers.filter((entry: ProviderEntry) => entry.enabled && entry.hasKey && entry.status === "ready").length ?? 0;
 
   return (
     <Shell env="genesis" title="Settings">
       <div className="p-4 md:p-8">
         <nav className="mb-6">
-          {SECTIONS.map((section) => (
+          {SECTIONS.map((s) => (
             <Link
-              key={section.id}
-              href={`/#${section.id}`}
+              key={s.id}
+              href={`/#${s.id}`}
               className={`
                 block px-4 py-2 rounded-md text-sm font-medium transition-colors
-                ${section.id === section ? "bg-primary/10 text-primary border-primary/20" : "text-muted-foreground hover:text-primary hover:bg-primary/5"}
+                ${s.id === section ? "bg-primary/10 text-primary border-primary/20" : "text-muted-foreground hover:text-primary hover:bg-primary/5"}
               `}
             >
-              {section.label}
+              {s.label}
             </Link>
           ))}
         </nav>

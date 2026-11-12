@@ -22,6 +22,7 @@ import {
   simulations,
   transferChallenges,
   projects,
+  tasks,
   users,
   vaultItems,
 } from "@/db/schema";
@@ -1981,7 +1982,7 @@ async function projectsCreate(ctx: Ctx) {
     z.object({
       name: z.string().min(2).max(200),
       goal: z.string().max(500).optional(),
-      mode: z.enum(["absorb", "brainstorm", "forge"]).default("builder"),
+      mode: z.enum(["absorb", "brainstorm", "forge"]).default("brainstorm"),
       status: z.enum(["active", "archived", "deleted"]).default("active"),
       personality_name: z.string().max(50).default("default"),
       personality_role: z.string().max(50).default("assistant"),
@@ -1998,11 +1999,11 @@ async function projectsCreate(ctx: Ctx) {
       skills: z.array(z.string().max(100)).default([]),
       agents: z.array(z.string().max(50)).default([]),
       tools: z.array(z.string().max(50)).default([]),
-      model_preferences: z.record(z.string()).default({}),
+      model_preferences: z.record(z.string(), z.string()).default({}),
     }),
     ctx.body,
   );
-  const [project] = await db
+  const inserted = await db
     .insert(projects)
     .values({
       userId: ctx.user.id,
@@ -2025,7 +2026,7 @@ async function projectsCreate(ctx: Ctx) {
       config_version: 1,
     })
     .returning();
-  return { project: project[0] };
+  return { project: inserted[0] };
 }
 
 async function projectsUpdate(ctx: Ctx) {
@@ -2056,12 +2057,12 @@ async function projectsUpdate(ctx: Ctx) {
       skills: z.array(z.string().max(100)).optional(),
       agents: z.array(z.string().max(50)).optional(),
       tools: z.array(z.string().max(50)).optional(),
-      model_preferences: z.record(z.string()).optional(),
+      model_preferences: z.record(z.string(), z.string()).optional(),
     }),
     ctx.body,
   );
 
-  const changes: Record<string, unknown> = { updatedAt: new Date() };
+  const changes: Record<string, unknown> = { updated_at: new Date() };
   if (typeof body.name === "string") changes.name = body.name;
   if (typeof body.goal === "string") changes.goal = body.goal;
   if (body.mode !== undefined) changes.mode = body.mode;
@@ -2079,7 +2080,7 @@ async function projectsUpdate(ctx: Ctx) {
   if (Array.isArray(body.tools)) changes.tools = JSON.stringify(body.tools);
   if (typeof body.model_preferences === "object") changes.model_preferences = JSON.stringify(body.model_preferences);
 
-  const [updated] = await db
+  const updated = await db
     .update(projects)
     .set(changes)
     .where(eq(projects.id, ctx.id))
@@ -2111,9 +2112,55 @@ async function projectsList(ctx: Ctx) {
     .select()
     .from(projects)
     .where(eq(projects.userId, ctx.user.id))
-    .orderBy(desc(projects.updatedAt))
+    .orderBy(desc(projects.updated_at))
     .limit(50);
   return { projects: rows };
+}
+
+/* --------------------------------- tasks ----------------------------------- */
+
+async function tasksCreate(ctx: Ctx) {
+  const body = parse(
+    z.object({
+      projectId: z.string().uuid(),
+      title: z.string().min(1).max(200),
+      instructions: z.string().max(2000).optional(),
+      personality_name: z.string().max(50).default("default"),
+      personality_role: z.string().max(50).default("assistant"),
+      personality_traits: z.string().max(50).default("analytical"),
+      personality_style: z.string().max(50).default("clear"),
+      personality_goals: z.string().max(500).optional(),
+      personality_restrictions: z.string().max(2000).optional(),
+    }),
+    ctx.body,
+  );
+  const inserted = await db
+    .insert(tasks)
+    .values({
+      userId: ctx.user.id,
+      projectId: body.projectId,
+      title: body.title,
+      instructions: body.instructions ?? "",
+      personality_name: body.personality_name,
+      personality_role: body.personality_role,
+      personality_traits: body.personality_traits,
+      personality_style: body.personality_style,
+      personality_goals: body.personality_goals ?? "",
+      personality_restrictions: body.personality_restrictions ?? "",
+    })
+    .returning();
+  return { task: inserted[0] };
+}
+
+async function tasksList(ctx: Ctx) {
+  const projectId = text(ctx.query.get("projectId"), 100);
+  const rows = await db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.userId, ctx.user.id), projectId ? eq(tasks.projectId, projectId) : sql`true`))
+    .orderBy(desc(tasks.created_at))
+    .limit(50);
+  return { tasks: rows };
 }
 
 /* ------------------------------- portfolio --------------------------------- */
@@ -2541,7 +2588,7 @@ export async function dispatch(ctx: Ctx): Promise<unknown> {
     case "tasks":
       if (ctx.action === "create") return tasksCreate(ctx);
       if (ctx.action === "list") return tasksList(ctx);
-      if (ctx.id) return loadSession(ctx, tasksTable);
+      if (ctx.id) return loadSession(ctx, tasks);
       return tasksList(ctx);
     case "portfolio":
       return portfolioRoute(ctx);

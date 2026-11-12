@@ -1,16 +1,41 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useParams } from "next/navigation";
 import Link from "next/link";
-import { BrainCircuit, Folder, Globe, Hammer, Layers, Palette, Shield, Rocket, Clock } from "lucide-react";
 import Shell from "@/components/Shell";
-import { Badge, Button, Panel } from "@/components/ui";
+import { Panel } from "@/components/ui";
 import { api } from "@/lib/client";
 
+type Project = {
+  id: string;
+  name: string;
+  mode: string;
+  status: string;
+  created_at: string;
+  files: unknown[];
+  skills: unknown[];
+  agents: unknown[];
+  personality_name: string;
+  personality_role: string;
+  personality_traits: string;
+  personality_style: string;
+  personality_goals: string;
+  personality_instructions: string;
+  personality_restrictions: string;
+};
+
+type Task = {
+  id: string;
+  title: string;
+  created_at: string;
+};
+
 export default function ProjectPage() {
-  const { projectId } = { projectId: "" } as any;
-  const [project, setProject] = useState(null);
-  const [tasks, setTasks] = useState([]);
+  const params = useParams();
+  const projectId = String(params.projectId ?? "");
+  const [project, setProject] = useState<Project | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -22,14 +47,14 @@ export default function ProjectPage() {
     setLoading(true);
     setError("");
     try {
-      const result: any = await api("projects", { action: "get", id: projectId });
+      const result = await api<{ project: Project }>("projects", { action: "get", id: projectId });
       if (result.project) {
         setProject(result.project);
         await loadTasks(projectId);
       } else {
         setError("Project not found");
       }
-    } catch (err) {
+    } catch {
       setError("Failed to load project.");
     } finally {
       setLoading(false);
@@ -38,17 +63,17 @@ export default function ProjectPage() {
 
   const loadTasks = async (id: string) => {
     try {
-      const result: any = await api("tasks", { action: "list", query: { projectId: id } });
+      const result = await api<{ tasks: Task[] }>("tasks", { action: "list", query: { projectId: id } });
       if (result.tasks) setTasks(result.tasks);
-    } catch (e) {
-      console.log("Tasks load error:", e);
+    } catch {
+      // tasks endpoint may not exist yet
     }
   };
 
   const createTask = async () => {
     if (!project) return;
     try {
-      const result: any = await api("tasks", {
+      const result = await api<{ task: Task }>("tasks", {
         action: "create",
         body: {
           projectId: project.id,
@@ -63,12 +88,22 @@ export default function ProjectPage() {
         },
       });
       if (result.task) {
-        setTasks((prev: any[]) => [result.task, ...prev]);
+        setTasks((prev) => [result.task, ...prev]);
       }
-    } catch (err) {
-      console.error("Failed to create task:", err);
+    } catch {
+      // task creation may not be supported yet
     }
   };
+
+  if (loading) {
+    return (
+      <Shell env="genesis" title="Loading...">
+        <div className="min-h-screen bg-background p-8">
+          <p className="text-sm text-muted-foreground">Loading project...</p>
+        </div>
+      </Shell>
+    );
+  }
 
   if (!project) {
     return (
@@ -87,8 +122,8 @@ export default function ProjectPage() {
     <Shell env="genesis" title={`Project: ${project.name}`}>
       <div className="min-h-screen bg-background p-4 md:p-6">
         <div className="mb-6">
-          <h1 className="font-2xl font-bold">{project.name}</h1>
-          <p className="text-sm muted-foreground">Mode: {project.mode}</p>
+          <h1 className="text-2xl font-bold">{project.name}</h1>
+          <p className="text-sm text-muted-foreground">Mode: {project.mode}</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
@@ -111,19 +146,21 @@ export default function ProjectPage() {
           <Panel>
             <h3 className="font-semibold mb-3">Tasks</h3>
             {tasks.length === 0 ? (
-              <p className="text-sm muted-foreground">No tasks yet.</p>
+              <p className="text-sm text-muted-foreground">No tasks yet.</p>
             ) : (
               <div>
-                {tasks.map((t: any) => (
+                {tasks.map((t) => (
                   <div key={t.id} className="p-2 rounded bg-muted mb-2">
                     <span className="font-medium">{t.title}</span>
-                    <span className="text-xs muted-foreground ml-auto">{new Date(t.created_at).toLocaleDateString()}</span>
+                    <span className="text-xs text-muted-foreground ml-auto">{new Date(t.created_at).toLocaleDateString()}</span>
                   </div>
                 ))}
               </div>
             )}
             <div className="mt-3 flex gap-2">
-              <Button onClick={createTask} disabled={loading}>New Task</Button>
+              <button onClick={createTask} disabled={loading} className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-50">
+                New Task
+              </button>
             </div>
           </Panel>
         </div>

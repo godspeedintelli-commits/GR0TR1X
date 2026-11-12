@@ -58,12 +58,16 @@ export default function NewProjectPage() {
 
         <Panel>
           <h2 className="font-semibold mb-3">Project Name</h2>
-          <Field label="Name" name="name" placeholder="e.g. Math Tutor" value={name} onChange={(e) => setName(e.target.value)} required />
+          <Field label="Name">
+            <input type="text" placeholder="e.g. Math Tutor" value={name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)} required className="w-full px-3 py-2 rounded-md border border-border bg-background text-foreground" />
+          </Field>
         </Panel>
 
         <Panel>
           <h2 className="font-semibold mb-3">Project Instructions</h2>
-          <Field label="Instructions" name="instructions" placeholder="Describe what this project should do..." multiline rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} required />
+          <Field label="Instructions">
+            <textarea placeholder="Describe what this project should do..." rows={4} value={instructions} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInstructions(e.target.value)} required className="w-full px-3 py-2 rounded-md border border-border bg-background text-foreground" />
+          </Field>
         </Panel>
 
         <Panel>
@@ -85,7 +89,7 @@ export default function NewProjectPage() {
         </Panel>
 
         <div className="mt-6 flex gap-3">
-          <Button onClick={() => setError("")} disabled={!name.trim() || !instructions.trim()}>
+          <Button onClick={createProject} disabled={!name.trim() || !instructions.trim()}>
             Create Project
           </Button>
         </div>

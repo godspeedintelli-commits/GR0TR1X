@@ -3,7 +3,7 @@ import { Pool } from "pg";
 
 const databaseUrl = process.env.DATABASE_URL;
 
-if (!databaseUrl) {
+if (!databaseUrl && process.env.NEXT_PHASE !== "phase-production-build") {
   throw new Error("DATABASE_URL is required");
 }
 
@@ -13,11 +13,9 @@ const globalForDb = globalThis as typeof globalThis & {
 
 export const pool =
   globalForDb.__arenaNextJsPostgresqlPool ??
-  new Pool({
-    connectionString: databaseUrl,
-  });
+  (databaseUrl ? new Pool({ connectionString: databaseUrl }) : (undefined as unknown as Pool));
 
-if (process.env.NODE_ENV !== "production") {
+if (process.env.NODE_ENV !== "production" && databaseUrl) {
   globalForDb.__arenaNextJsPostgresqlPool = pool;
 }
 
