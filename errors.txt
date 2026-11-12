@@ -1,0 +1,1 @@
+src/app/brainstorm/page.tsx(457,15): error TS17002: Expected corresponding JSX closing tag for 'Panel'.

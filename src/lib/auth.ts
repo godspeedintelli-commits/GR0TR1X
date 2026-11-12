@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
-import { authSessions, preferences, users } from "@/db/schema";
+import { users } from "@/db/schema";
 
 const COOKIE = "gr0tr1x_session";
 const GUEST_COOKIE = "gr0tr1x_guest";
@@ -29,11 +29,6 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 export async function createSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString("hex");
-  await db.insert(authSessions).values({
-    token,
-    userId,
-    expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
-  });
   // Cookie setting now handled by API route
 }
 
@@ -72,4 +67,33 @@ export async function ensureGuestUser(): Promise<typeof users.$inferSelect | nul
 
 export function isGuestAccount(user: { email: string } | null | undefined): boolean {
   return Boolean(user?.email?.endsWith("@local.test"));
+}
+
+/**
+ * Returns (creating on first use) a stable guest identity so the workspace can
+ * run without any sign-in. Used by the API routes in open mode; no session
+ * cookie is required — every request resolves the same guest user by email.
+ */
+export async function getOrCreateGuestUser(): Promise<typeof users.$inferSelect | null> {
+  try {
+    const [existing] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, "guest@local.test"))
+      .limit(1);
+    if (existing) return existing;
+    const [created] = await db
+      .insert(users)
+      .values({
+        email: "guest@local.test",
+        passwordHash: hashPassword(randomBytes(16).toString("hex")),
+        displayName: "Guest",
+        lens: "general",
+        plan: "free",
+      })
+      .returning();
+    return created;
+  } catch {
+    return null;
+  }
 }

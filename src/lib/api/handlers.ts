@@ -69,12 +69,17 @@ import type {
   Finding,
   FileNode,
   ForgeVersion,
+  LearnedPart,
+  LessonPart,
   MissionStep,
   Notes,
+  QuizQuestion,
+  QuizResult,
   Roadmap,
   SimResult,
   SourceDoc,
   DiscoveryState,
+  AbsorbRoadmap,
 } from "@/lib/types";
 
 export class HttpError extends Error {
@@ -349,6 +354,10 @@ async function absorbCreate(ctx: Ctx) {
   const concepts = data?.concepts ?? [];
   for (const concept of concepts) await touchConcept(ctx.user.id, concept, body.topic);
 
+  // Build the roadmap and first lesson part
+  const roadmap = await buildRoadmap(body.topic, controls);
+  const firstPart = roadmap.parts[0];
+
   const [session] = await db
     .insert(absorbSessions)
     .values({
@@ -367,12 +376,120 @@ async function absorbCreate(ctx: Ctx) {
       ],
       controls,
       sources,
-      concepts,
+      roadmap: { parts: [], currentPartIndex: 0 },
+      learnedParts: [{ partId: firstPart.id, mastered: false }],
     })
     .returning();
   await runAgent(ctx.user.id, ENVIRONMENT_AGENT.absorb, `Teach ${body.topic}`, `Opened a learning session on "${body.topic}".`, Date.now() - started);
   await logEvent(ctx.user.id, { type: "absorb", refId: session.id, label: body.topic });
   return session;
+}
+
+/**
+ * Build a structured roadmap of lesson parts for a given topic.
+ */
+async function buildRoadmap(topic: string, controls: Controls): Promise<{ parts: LessonPart[]; currentPartIndex: number }> {
+  const started = Date.now();
+  const { data, result } = await generateJson<{
+    roadmap: { summary: string; parts: LessonPart[] };
+    firstPart: LessonPart;
+  }>({
+    task: "plan",
+    system: `Build a structured learning roadmap for "${topic}". Create exactly 5 lesson parts that progress from fundamentals to application. Each part must have:
+  - id: unique string identifier
+  - title: short descriptive title
+  - content: brief core concept in one sentence
+  - explanation: 2-3 sentence explanation
+  - example: concrete real-world example
+  The roadmap should follow logical progression: fundamentals → core mechanism → key applications → edge cases → synthesis. Return ONLY valid JSON matching this exact schema. Do not include any prose, reasoning, or additional text.`,
+    payload: { topic, controls: { difficulty: controls.difficulty, depth: controls.depth } },
+  });
+  const elapsed = Date.now() - started;
+  if (result) {
+    console.error(`AI roadmap generation failed after ${elapsed}ms: ${result.text.slice(0, 200)}`);
+  }
+  const roadmap = data?.roadmap ?? { summary: `Roadmap for ${topic}`, parts: [] };
+  // If the AI didn't return proper parts, create minimal defaults
+  const parts = roadmap.parts.length ? roadmap.parts : [
+    {
+      id: "part-1",
+      title: "Fundamentals",
+      content: `The basic principles of ${topic}.`,
+      explanation: `This section covers the foundational concepts you need to understand before moving forward.`,
+      example: `A simple everyday example of ${topic}.`,
+      diagram: undefined,
+    },
+    {
+      id: "part-2",
+      title: "Core Mechanism",
+      content: `How the main process or formula works.`,
+      explanation: `This is the heart of the topic — the rule or algorithm that produces the effect.`,
+      example: `A concrete case where the core mechanism is at work.`,
+      diagram: undefined,
+    },
+    {
+      id: "part-3",
+      title: "Key Applications",
+      content: `How to use this concept in real situations.`,
+      explanation: `Practical ways the concept applies beyond the classroom or textbook.`,
+      example: `A real-world scenario where you would apply what you've learned.`,
+      diagram: undefined,
+    },
+    {
+      id: "part-4",
+      title: "Edge Cases",
+      content: `Where the explanation breaks down or special conditions apply.`,
+      explanation: `Understanding limits and exceptions makes your knowledge robust.`,
+      example: `A situation where the simple explanation would not work.`,
+      diagram: undefined,
+    },
+    {
+      id: "part-5",
+      title: "Synthesis & Transfer",
+      content: `Bringing it all together and applying to new domains.`,
+      explanation: `Connecting the concept to other areas and testing your understanding broadly.`,
+      example: `A completely new domain where you could apply this knowledge.`,
+      diagram: undefined,
+    },
+  ];
+  const currentPartIndex = 0;
+  return { parts, currentPartIndex };
+}
+
+/**
+ * Generate an application-style quiz question for a topic.
+ */
+async function generateApplicationQuiz(topic: string, controls: Controls): Promise<QuizQuestion> {
+  const started = Date.now();
+  const { data, result } = await generateJson<QuizQuestion>({
+    task: "plan",
+    system: `Generate ONE application-style quiz question about "${topic}". The question must test APPLICATION in an unfamiliar situation — it should NOT just ask for a definition or recall. Use one of these types: "prediction" (predict an outcome), "calculation" (compute a value), "diagnosis" (identify an issue), "real-world" (apply to a new scenario). 
+
+Format the response as valid JSON matching this exact schema:
+{
+  "id": "string",
+  "type": "application" | "prediction" | "calculation" | "diagnosis" | "real-world",
+  "prompt": "the question prompt",
+  "options": ["A)", "B)", "C)", "D)"],  // optional, 4 options max
+  "correct": "the correct answer letter or value",
+  "explanation": "brief explanation of why the answer is correct",
+  "category": "the application category"
+}
+
+Make the prompt specific and scenario-based. Do not include any prose or reasoning outside the JSON.`,
+    payload: { topic, difficulty: controls.difficulty },
+  });
+  const elapsed = Date.now() - started;
+  if (result) {
+    console.error(`AI quiz generation failed after ${elapsed}ms: ${result.text.slice(0, 200)}`);
+  }
+  return data ?? {
+    id: `quiz-app-${Date.now()}`,
+    type: "application",
+    prompt: `Apply your understanding of ${topic} to a new scenario.`,
+    explanation: "Application question generated.",
+    category: "application",
+  };
 }
 
 async function absorbRespond(ctx: Ctx) {
@@ -401,43 +518,46 @@ async function absorbRespond(ctx: Ctx) {
 
   const reply = data?.reply ?? result.text;
   const question = data?.question ?? "";
-  const userMessage = message("user", userText);
-  const mentorMessage = message("assistant", reply, {
-    question,
-    provider: result.provider,
-    fallback: result.fallback,
-    error: result.error,
-  });
-
   const concepts = data?.concepts ?? [];
+
   for (const concept of concepts) await touchConcept(ctx.user.id, concept, session.topic);
 
+  // Update roadmap and handle quiz
+  let learnedParts = session.learnedParts || [];
+  let currentPartIndex = session.roadmap?.currentPartIndex ?? 0;
+
+  // Mark current part as complete if user answered correctly
   if (data?.check?.concept) {
     const outcome = (data.check.result ?? "partial").toLowerCase();
-    await recordEvidence(ctx.user.id, {
-      concept: data.check.concept,
-      domain: session.topic,
-      kind: outcome === "incorrect" ? "explanation" : "application",
-      correct: outcome !== "incorrect",
-      source: "absorb",
-      note: data.check.note ?? "",
-    });
-  } else {
-    // No grading happened, so this is an attempt — recorded, but never counted as ability.
-    await recordEvidence(ctx.user.id, {
-      concept: session.topic,
-      domain: session.topic,
-      kind: "explanation",
-      correct: true,
-      verified: false,
-      source: "absorb",
-      note: "Practice attempt — not independently graded.",
-    });
+    // Find the current learned part and mark it
+    if (currentPartIndex < learnedParts.length) {
+      learnedParts[currentPartIndex] = {
+        partId: learnedParts[currentPartIndex]?.partId ?? session.roadmap?.parts[currentPartIndex]?.id ?? `part-${currentPartIndex + 1}`,
+        mastered: outcome === "correct",
+        quizResult: outcome === "incorrect" ? {
+          questionId: `quiz-${currentPartIndex + 1}`,
+          userAnswer: userText.slice(0, 500),
+          isCorrect: outcome !== "incorrect",
+          explanation: data.check.note ?? "",
+        } : undefined,
+      };
+    }
+    // Advance to next part if mastered
+    if (outcome === "correct") {
+      currentPartIndex = Math.min(currentPartIndex + 1, session.roadmap?.parts?.length ?? 5 - 1);
+    }
+  }
+
+  // If we've advanced past all parts, add a final application quiz
+  const allPartsMastered = learnedParts.length > 0 && learnedParts.every((p: any) => p.mastered);
+  let finalQuiz = null;
+  if (allPartsMastered && currentPartIndex >= (session.roadmap?.parts?.length ?? 5)) {
+    finalQuiz = await generateApplicationQuiz(session.topic, session.controls);
   }
 
   const [updated] = await db
     .update(absorbSessions)
-    .set({ messages: [...session.messages, userMessage, mentorMessage], concepts: [...new Set([...session.concepts, ...concepts])], updatedAt: new Date() })
+    .set({ messages: [...session.messages, userMessage, mentorMessage], learnedParts, roadmap: { ...session.roadmap, currentPartIndex }, updatedAt: new Date() })
     .where(eq(absorbSessions.id, session.id))
     .returning();
   await runAgent(ctx.user.id, ENVIRONMENT_AGENT.absorb, `Continue teaching ${session.topic}`, `Checked a learner attempt on "${session.topic}".`, Date.now() - started);

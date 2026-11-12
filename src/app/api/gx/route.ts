@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser, ensureGuestUser } from "@/lib/auth";
+import { currentUser, getOrCreateGuestUser } from "@/lib/auth";
 import { dispatch, HttpError } from "@/lib/api/handlers";
 import { runWithRequestContext } from "@/lib/request-context";
 
 export const dynamic = "force-dynamic";
 
 async function handle(request: NextRequest) {
-  const user = (await currentUser()) ?? (await ensureGuestUser());
+  const user = (await currentUser()) ?? (await getOrCreateGuestUser());
   if (!user) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
 
   const url = new URL(request.url);

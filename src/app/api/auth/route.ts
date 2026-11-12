@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { preferences, users } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { OPEN_MODE, createSession, currentUser, destroySession, ensureGuestUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { OPEN_MODE, createSession, currentUser, destroySession, getOrCreateGuestUser, hashPassword, verifyPassword } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ const credentials = z.object({
 });
 
 export async function GET() {
-  const user = (await currentUser()) ?? (await ensureGuestUser());
+  const user = (await currentUser()) ?? (await getOrCreateGuestUser());
   if (!user) return NextResponse.json({ user: null, openMode: OPEN_MODE });
   const prefs = await db.select().from(preferences).where(eq(preferences.userId, user.id)).limit(1);
   return NextResponse.json({ user, preferences: prefs[0] ?? null, openMode: OPEN_MODE, loginEnabled: !OPEN_MODE });
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "guest") {
-    const guest = await ensureGuestUser();
+    const guest = await getOrCreateGuestUser();
     return NextResponse.json({ user: guest });
   }
 

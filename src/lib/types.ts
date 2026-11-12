@@ -8,6 +8,43 @@ export type ChatMessage = {
   createdAt: string;
 };
 
+export type LessonPart = {
+  id: string;
+  title: string;
+  content: string;
+  explanation: string;
+  example: string;
+  diagram?: string;
+};
+
+export type QuizQuestion = {
+  id: string;
+  type: "application" | "prediction" | "calculation" | "diagnosis" | "real-world";
+  prompt: string;
+  options?: string[];
+  correct?: string;
+  explanation: string;
+  category: string;
+};
+
+export type QuizResult = {
+  questionId: string;
+  userAnswer: string;
+  isCorrect: boolean;
+  feedback: string;
+};
+
+export type LearnedPart = {
+  partId: string;
+  mastered: boolean;
+  quizResult?: QuizResult;
+};
+
+export type AbsorbRoadmap = {
+  parts: LessonPart[];
+  currentPartIndex: number;
+};
+
 export type DiscoveryStep = { title: string; status: "current" | "complete" | "upcoming"; note?: string };
 
 export type Notes = {
@@ -161,6 +198,8 @@ export type AbsorbSessionRecord = {
   sources: SourceDoc[];
   concepts: string[];
   discovery: DiscoveryState | null;
+  roadmap: AbsorbRoadmap;
+  learnedParts: LearnedPart[];
   updatedAt: string;
 };
 

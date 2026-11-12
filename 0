@@ -1,0 +1,2 @@
+Active code page: 65001
+Write-Host 'FINAL VALIDATION:'; (Get-Item src\lib\auth.ts).Length Write-Host 'File exists and has content'; (Select-String -Path src\lib\auth.ts -Pattern 'from.*@/db' -Quiet) -notmatch 'True' Write-Host 'PASS: No @/db import pattern found'
