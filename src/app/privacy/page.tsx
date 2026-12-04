@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Download, Lock, LogOut, Monitor, Trash2, TriangleAlert } from "lucide-react";
 import Shell from "@/components/Shell";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, Note, Panel } from "@/components/ui";
 import { api, download, signOut } from "@/lib/client";
 
@@ -116,7 +117,7 @@ export default function PrivacyPage() {
         {error && <div className="gx-error">{error}</div>}
 
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             <Panel title="Learner model" subtitle="What gr0tr1x believes you know, and why">
               {data?.nodes.length ? (
                 <ul className="gx-node-list">
@@ -180,9 +181,9 @@ export default function PrivacyPage() {
                 <p className="gx-muted">No evidence yet.</p>
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="Appearance" subtitle="Managed in one place">
               <Note tone="info">
                 Theme and motion are user-level preferences with a single control surface: Settings. They apply to every
@@ -214,7 +215,7 @@ export default function PrivacyPage() {
                 <li>Nothing is shared between accounts.</li>
               </ul>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

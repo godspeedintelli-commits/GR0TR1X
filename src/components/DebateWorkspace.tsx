@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, Clock3, Download, History, Lightbulb, LoaderCircle, MessageCircle, Pause, Play, Plus, RotateCcw, Scale, ShieldCheck, SkipForward, Sparkles, Swords, Trash2, Users, X } from "lucide-react";
 import ImportPicker from "@/components/ImportPicker";
+import DebateStage3D from "@/components/agents3d/DebateStage3D";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import { api, download, relative } from "@/lib/client";
 import { DEBATE_STAGES, MODULE_DEBATE, type AgentCatalogue, type DebateContribution, type DebateParticipant, type DebateRecord, type RegisteredAgent } from "@/lib/debate-types";
 import type { ModuleId } from "@/lib/modes";
@@ -13,7 +15,7 @@ type Seat = { agentId: string; role: string; perspective: string };
 const cursorOf = (debate: DebateRecord) => `${debate.currentRound}:${debate.rounds[debate.currentRound].attempt}:${debate.rounds[debate.currentRound].contributions.length}`;
 const totalTurns = (stage: number, agents: number) => stage === 5 ? 1 : stage === 2 ? agents * 2 : agents;
 
-export default function DebateWorkspace({ module, initialTopic = "" }: { module: ModuleId; initialTopic?: string }) {
+export default function DebateWorkspace({ module, notebookId, initialTopic = "" }: { module: ModuleId; notebookId?: string; initialTopic?: string }) {
   const moduleInfo = MODULE_DEBATE[module];
   const [catalogue, setCatalogue] = useState<AgentCatalogue | null>(null);
   const [history, setHistory] = useState<DebateRecord[]>([]);
@@ -126,7 +128,7 @@ export default function DebateWorkspace({ module, initialTopic = "" }: { module:
     if (topic.trim().length < 8) { setError("Give the agents a clear question or decision to debate."); return; }
     setBusy(true); setError("");
     try {
-      const data = await api<{ debate: DebateRecord }>("debate", { method: "POST", action: "create", body: { module, topic: topic.trim(), context, participants: seats, execution: preview ? "preview" : "live", importRefs: refs } });
+      const data = await api<{ debate: DebateRecord }>("debate", { method: "POST", action: "create", body: { module, notebookId, topic: topic.trim(), context, participants: seats, execution: preview ? "preview" : "live", importRefs: refs } });
       activeId.current = data.debate.id; setActive(data.debate); sync(data.debate); setViewStage(0); setShowHistory(false);
       setRefs([]); setAutoRun(false);
     } catch (reason) { setError((reason as Error).message); }
@@ -196,10 +198,36 @@ export default function DebateWorkspace({ module, initialTopic = "" }: { module:
           const agent = agents.find((entry) => entry.id === seat.agentId);
           return <div className="db-seat" key={index} style={{ "--agent-color": agent?.accent ?? "#708a8b" } as React.CSSProperties}>
             <div className="db-seat-top"><span className="db-seat-number">SEAT {String(index + 1).padStart(2, "0")}</span>{seats.length > 2 && <button aria-label={`Remove seat ${index + 1}`} onClick={() => setSeats((items) => items.filter((_, i) => i !== index))}><X size={13}/></button>}</div>
-            <label className="db-agent-select"><span className="db-agent-avatar">{agent?.name.slice(0, 1) ?? "?"}</span><select aria-label={`Agent for seat ${index + 1}`} value={seat.agentId} onChange={(e) => setSeats((items) => items.map((item, i) => i === index ? { ...item, agentId: e.target.value } : item))} disabled={loading}>
-              <optgroup label="gr0tr1x prebuilt agents">{agents.filter((entry) => entry.origin === "prebuilt").map((entry) => <option key={entry.id} value={entry.id} disabled={!entry.enabled || seats.some((s, i) => i !== index && s.agentId === entry.id)}>{entry.name}{entry.enabled ? "" : " · disabled"}</option>)}</optgroup>
-              {catalogue?.customAccess && <optgroup label="Your personally created agents">{agents.filter((entry) => entry.origin === "personal").map((entry) => <option key={entry.id} value={entry.id} disabled={!entry.enabled || seats.some((s, i) => i !== index && s.agentId === entry.id)}>{entry.name}{entry.enabled ? "" : " · disabled"}</option>)}</optgroup>}
-            </select><ChevronDown size={14}/></label>
+            <div className="db-agent-select" style={{ paddingRight: 4 }}>
+              <span className="db-agent-avatar">{agent?.name.slice(0, 1) ?? "?"}</span>
+              <div className="flex-1 min-w-0">
+                <AnimatedSelect
+                  ariaLabel={`Agent for seat ${index + 1}`}
+                  size="sm"
+                  disabled={loading}
+                  value={seat.agentId}
+                  onValueChange={(nextId) => setSeats((items) => items.map((item, i) => (i === index ? { ...item, agentId: nextId } : item)))}
+                  options={[
+                    ...agents
+                      .filter((entry) => entry.origin === "prebuilt")
+                      .map((entry) => ({
+                        value: entry.id,
+                        label: `${entry.name}${entry.enabled ? "" : " · disabled"}`,
+                        disabled: !entry.enabled || seats.some((s, i) => i !== index && s.agentId === entry.id),
+                      })),
+                    ...(catalogue?.customAccess
+                      ? agents
+                          .filter((entry) => entry.origin === "personal")
+                          .map((entry) => ({
+                            value: entry.id,
+                            label: `${entry.name}${entry.enabled ? "" : " · disabled"} (Custom)`,
+                            disabled: !entry.enabled || seats.some((s, i) => i !== index && s.agentId === entry.id),
+                          }))
+                      : []),
+                  ]}
+                />
+              </div>
+            </div>
             <p className="db-agent-purpose">{agent?.purpose ?? "Loading registered agents…"}</p>
             <label className="db-field"><span>Debate role</span><input value={seat.role} onChange={(e) => setSeats((items) => items.map((item, i) => i === index ? { ...item, role: e.target.value } : item))} maxLength={100}/></label>
             <label className="db-field"><span>Perspective to bring</span><textarea value={seat.perspective} onChange={(e) => setSeats((items) => items.map((item, i) => i === index ? { ...item, perspective: e.target.value } : item))} rows={3} maxLength={700}/></label>
@@ -218,6 +246,31 @@ export default function DebateWorkspace({ module, initialTopic = "" }: { module:
       {active.error && <div className="debate-alert error" role="alert"><span><b>The turn was not completed.</b> {active.error} All earlier contributions are saved.</span></div>}
       <div className="db-participant-strip">{active.participants.map((agent, index) => <button key={agent.id} onClick={() => setShowIdentity(showIdentity === agent.id ? null : agent.id)} className={showIdentity === agent.id ? "selected" : ""} style={{ "--agent-color": agent.accent } as React.CSSProperties}><span className="db-agent-avatar">{agent.name.slice(0, 1)}</span><span><b>{agent.name}</b><small>{agent.role}</small></span><span className="db-participant-no">0{index + 1}</span></button>)}<div className="db-judge-seat"><Scale size={20}/><span><b>Judge</b><small>Independent · final stage</small></span><ShieldCheck size={16}/></div></div>
       {showIdentity && [...active.participants, active.judge].filter((agent) => agent.id === showIdentity).map((agent) => <Identity key={agent.id} agent={agent}/>)}
+      {(() => {
+        const latestTurn = viewedContributions[viewedContributions.length - 1] ?? allContributions[allContributions.length - 1];
+        const liveSpeaker =
+          working && active.status === "running"
+            ? active.currentRound === 5
+              ? "judge"
+              : active.participants[(current?.contributions.length ?? 0) % Math.max(1, active.participants.length)]?.id
+            : latestTurn?.agentId;
+        return (
+          <DebateStage3D
+            participants={active.participants.map((agent, index) => ({
+              seatId: `${agent.id}-${index}`,
+              agentId: agent.id,
+              name: agent.name,
+              accent: agent.accent,
+            }))}
+            activeSpeakerAgentId={liveSpeaker ?? null}
+            targetAgentId={latestTurn?.targetAgentId ?? null}
+            isBusy={working || busy}
+            roundNumber={active.currentRound + 1}
+            selectedSeatAgentId={showIdentity}
+            onSelectAgent={(id) => setShowIdentity((prev) => (prev === id ? null : id))}
+          />
+        );
+      })()}
       <nav className="db-stepper" aria-label="Debate stages">{active.rounds.map((entry, index) => <button key={entry.id} aria-current={index === active.currentRound ? "step" : undefined} className={`${entry.status} ${viewStage === index ? "viewed" : ""}`} onClick={() => setViewStage(index)}><span className="db-step-circle">{entry.status === "completed" ? <Check size={13}/> : entry.status === "skipped" ? <SkipForward size={11}/> : String(index + 1).padStart(2, "0")}</span><span><b>{DEBATE_STAGES[index].short}</b><small>{entry.status === "active" ? "Current stage" : entry.status === "completed" ? "Completed" : entry.status === "skipped" ? "Skipped" : "Upcoming"}</small></span>{index < 5 && <span className="db-step-line"/>}</button>)}</nav>
       <div className="db-round-layout"><section className="db-round-panel"><header><div><span className="db-section-label">ROUND {String(viewStage + 1).padStart(2, "0")} · ATTEMPT {round?.attempt}</span><h2>{DEBATE_STAGES[viewStage].title}</h2><p>{DEBATE_STAGES[viewStage].description}</p></div><span className="db-turn-counter">{viewedContributions.length} / {totalTurns(viewStage, active.participants.length)} turns</span></header><div className="db-conversation" aria-live="polite">{round?.status === "skipped" && <div className="db-skipped"><SkipForward size={16}/> This stage was skipped. The Judge will take the gap into account.</div>}{viewedContributions.length ? viewedContributions.map((entry) => <Contribution key={entry.id} contribution={entry} agents={[...active.participants, active.judge]} transcript={allContributions} onReference={followReference}/>) : <div className="db-round-empty"><MessageCircle size={28}/><h3>{round?.status === "upcoming" ? "This part of the conversation is ahead." : "Give the agents the floor."}</h3><p>{round?.status === "upcoming" ? "Complete or explicitly skip the current stage to move forward." : "Run the round to begin. Each agent’s turn is saved before the next agent responds."}</p></div>}{working && viewStage === active.currentRound && <div className="db-thinking"><LoaderCircle className="gx-spin" size={17}/><span>{active.execution === "preview" ? "Preparing a protocol-preview turn…" : "The next agent is reading the shared transcript…"}</span></div>}<div ref={endRef}/></div><footer><span><CheckCheck size={15}/>{savedTurns} saved turn{savedTurns === 1 ? "" : "s"} · {relative(active.updatedAt)}</span><span>{copied ? "Export downloaded" : "Your work stays when you leave."}</span></footer></section>
         <aside className="db-round-side"><div className="db-control-panel"><span className="db-section-label">YOU SET THE PACE</span><h3>{complete ? "The exchange is complete." : autoRun ? "The round is in motion." : "A moment to reflect."}</h3><p>{complete ? "Revisit any stage, read the judgment, or export the full debate for later." : "Pause when something deserves a closer look. Continue only when you’re ready."}</p>{autoRun ? <button className="db-btn db-btn-primary db-wide" onClick={() => void control("pause")} disabled={busy}><Pause size={15}/> Pause debate</button> : !complete && <button className="db-btn db-btn-primary db-wide" onClick={() => void control(active.status === "paused" || active.status === "error" ? "resume" : "continue")} disabled={busy}>{busy ? <LoaderCircle className="gx-spin" size={15}/> : <Play size={15}/>} {primaryLabel}</button>}{!complete && <button className="db-btn db-wide" disabled={busy || (current?.status === "completed")} onClick={() => void control("skip")}><SkipForward size={15}/> Skip current stage</button>}<button className="db-btn db-wide" disabled={busy || viewStage > active.currentRound} onClick={() => void control("repeat")}><RotateCcw size={15}/> Repeat {DEBATE_STAGES[viewStage].short}</button><small>Repeating archives this attempt and any later stages. Earlier rounds stay untouched.</small></div><div className="db-integrity-note"><ShieldCheck size={18}/><b>Traceable, not interchangeable.</b><p>Roles guide the debate. Each agent keeps its registered identity, instructions, capabilities, permitted tools and configured model.</p></div>{active.imports.length > 0 && <div className="db-attached-context"><span className="db-section-label">SHARED CONTEXT</span>{active.imports.map((source) => <span key={`${source.kind}:${source.id}`}><BookOpen size={13}/>{source.title}</span>)}</div>}</aside>

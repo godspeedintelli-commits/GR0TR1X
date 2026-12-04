@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   Settings,
@@ -28,9 +29,13 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { signOut } from "@/lib/client";
+import { api, signOut } from "@/lib/client";
 import { useAppearance } from "@/lib/theme";
 import { useSidebar } from "@/lib/sidebar";
+import { MOTION_EASE, MOTION_SPRING, useReducedMotion } from "@/lib/motion";
+import { LatticeLoader, SwarmCursor } from "@/components/reactbits";
+import CommandPalette from "@/components/CommandPalette";
+import type { NotebookRecord } from "@/lib/types";
 
 export type SessionUser = { id: string; email: string; displayName: string; lens: string };
 export type UserPreferences = {
@@ -81,63 +86,111 @@ export default function Shell({
   children,
   env,
   title,
+  subtitle,
+  topbarCenter,
+  topbarActions,
+  onOpenPalette,
 }: {
   children: ReactNode;
   env: string;
   title?: string;
+  subtitle?: string;
+  topbarCenter?: ReactNode;
+  topbarActions?: ReactNode;
+  onOpenPalette?: () => void;
 }) {
   const pathname = usePathname();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [open, setOpen] = useState(false);
   const [openMode, setOpenMode] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shellNotebooks, setShellNotebooks] = useState<NotebookRecord[]>([]);
   const { collapsed, toggle } = useSidebar();
+  const reduced = useReducedMotion();
   // Appearance has one source of truth: Settings writes it, the hook applies it
   // to <html> for every module. No workspace-level theme control exists.
   const { adoptFromAccount } = useAppearance();
   const [ready, setReady] = useState(false);
 
   const load = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3000);
     try {
-      const response = await fetch("/api/auth");
+      const response = await fetch("/api/auth", { cache: "no-store", signal: controller.signal });
       const data = await response.json();
       if (data?.user) {
         setUser(data.user as SessionUser);
         setOpenMode(Boolean(data.openMode));
-        // The account value is authoritative across devices; it is applied to
-        // <html> so every environment switches together.
         adoptFromAccount(data.preferences?.theme, data.preferences?.reducedMotion);
+      }
+      if (!onOpenPalette) {
+        api<{ notebooks: NotebookRecord[] }>("notebooks", { action: "list" })
+          .then((res) => setShellNotebooks(res.notebooks ?? []))
+          .catch(() => {});
       }
     } catch {
       /* keep the shell usable; individual panels surface request errors */
     } finally {
+      window.clearTimeout(timer);
       setReady(true);
     }
-  }, []);
+  }, [adoptFromAccount, onOpenPalette]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
-    // Close the mobile drawer on navigation; the desktop rail keeps its state.
     setOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (onOpenPalette) {
+          onOpenPalette();
+        } else {
+          setPaletteOpen((v) => !v);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onOpenPalette]);
+
   const groups = [...new Set(NAV.map((item) => item.group))];
   const isGuest = user?.email?.endsWith("@local.test") ?? false;
-  // While sign-in is dormant, the sidebar never offers account screens or a sign-out.
   const showAccountActions = !openMode;
 
   return (
     <div className="gx-shell" data-env={env}>
+      <SwarmCursor />
       <a className="gx-skip" href="#gx-main">
         Skip to content
       </a>
-      {open && <div className="gx-overlay" onClick={() => setOpen(false)} />}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="gx-overlay"
+            onClick={() => setOpen(false)}
+          />
+        )}
+      </AnimatePresence>
       <aside id="gx-sidebar" className={`gx-sidebar ${open ? "gx-sidebar-open" : ""}`} data-collapsed={collapsed ? "true" : "false"}>
         <div className="gx-brand">
           <Link href="/" className="gx-brand-link" aria-label="gr0tr1x home">
-            <span className="gx-brand-mark">✳</span>
+            <motion.span
+              whileHover={reduced ? undefined : { rotate: 18, scale: 1.06 }}
+              transition={MOTION_SPRING.snappy}
+              className="gx-brand-mark"
+            >
+              ✳
+            </motion.span>
             <span className="gx-brand-name">
               gr0tr1x<span>.</span>
             </span>
@@ -163,24 +216,32 @@ export default function Shell({
             <div className="gx-nav-group" key={group}>
               <span className="gx-nav-group-label">{group}</span>
               {NAV.filter((item) => item.group === group).map((item) => {
-                const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                const active = item.href === "/" ? pathname === "/" : item.href === "/agents" ? pathname === "/agents" : pathname.startsWith(item.href);
                 const label = item.premium ? `${item.label} — premium surface, open while testing` : item.label;
                 return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`gx-nav-item ${active ? "active" : ""}`}
-                      aria-label={label}
-                      aria-current={active ? "page" : undefined}
-                      title={label}
-                    >
-                      <span className="gx-nav-icon">{item.icon}</span>
-                      <span className="gx-nav-text">
-                        <b>{item.label}</b>
-                        {item.hint && <small>{item.hint}</small>}
-                      </span>
-                      {item.premium && <span className="gx-nav-pro" aria-hidden="true">PRO</span>}
-                    </Link>
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`gx-nav-item ${active ? "active" : ""}`}
+                    aria-label={label}
+                    aria-current={active ? "page" : undefined}
+                    title={label}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="gx-sidebar-active-pill"
+                        transition={reduced ? { duration: 0 } : MOTION_SPRING.snappy}
+                        className="gx-nav-active-bg"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="gx-nav-icon">{item.icon}</span>
+                    <span className="gx-nav-text">
+                      <b>{item.label}</b>
+                      {item.hint && <small>{item.hint}</small>}
+                    </span>
+                    {item.premium && <span className="gx-nav-pro" aria-hidden="true">PRO</span>}
+                  </Link>
                 );
               })}
             </div>
@@ -222,12 +283,36 @@ export default function Shell({
             <button className="gx-menu" onClick={() => setOpen(true)} aria-label="Open navigation">
               <Menu size={20} />
             </button>
-            <span className="gx-env-tag">
-              <Sparkles size={13} />
-              {title ?? env}
-            </span>
+            {topbarCenter ? (
+              topbarCenter
+            ) : (
+              <>
+                <span className="gx-env-tag">
+                  <Sparkles size={13} />
+                  {title ?? env}
+                </span>
+                {subtitle && (
+                  <span className="muted hidden md:inline" style={{ fontSize: "0.78rem" }}>
+                    {subtitle}
+                  </span>
+                )}
+              </>
+            )}
           </div>
           <div className="gx-topbar-right">
+            {topbarActions}
+            <button
+              type="button"
+              className="gx-icon-btn"
+              title="Command Palette (Ctrl+K)"
+              onClick={() => (onOpenPalette ? onOpenPalette() : setPaletteOpen(true))}
+            >
+              <span className="gx-cmdk-kbd">Ctrl K</span>
+            </button>
+            <Link href="/agents" className="gx-icon-btn" title="Open 3D Agent Universe">
+              <Wand2 size={15} />
+              <span className="gx-icon-label">Agents</span>
+            </Link>
             <Link href="/settings#appearance" className="gx-icon-btn" title="Appearance is managed in Settings">
               <Settings size={16} />
               <span className="gx-icon-label">Settings</span>
@@ -235,9 +320,29 @@ export default function Shell({
           </div>
         </header>
         <main id="gx-main" className="gx-content">
-          {ready ? children : <div className="gx-boot">Opening your workspace…</div>}
+          {ready ? (
+            <motion.div
+              key={pathname}
+              initial={reduced ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={reduced ? { duration: 0 } : { duration: 0.24, ease: MOTION_EASE.editorial }}
+            >
+              {children}
+            </motion.div>
+          ) : (
+            <div className="gx-boot">
+              <LatticeLoader label="Opening your workspace…" />
+            </div>
+          )}
         </main>
       </div>
+      {!onOpenPalette && (
+        <CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          notebooks={shellNotebooks}
+        />
+      )}
     </div>
   );
 }

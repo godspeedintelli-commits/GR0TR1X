@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowDownRight, Check, Layers3, LoaderCircle, Route } from "lucide-react";
 import { Button, Note } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import { api } from "@/lib/client";
 import type { ProviderView } from "@/components/ProviderManager";
 
@@ -57,17 +58,30 @@ export default function ModelPreferences({ routing, providers, onSaved }: { rout
             {saving === purpose.id && <LoaderCircle size={14} className="gx-spin"/>}
           </div>
           <div className="st-route-controls">
-            <select className="gx-select" aria-label={`Provider for ${purpose.label}`} value={purpose.providerId} disabled={busySaving(saving)}
-              onChange={(event) => void assign(purpose.id, { providerId: event.target.value, model: "" }, purpose)}>
-              <option value="">Automatic — default provider chain</option>
-              {candidates.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{entry.hasKey ? "" : " (no key)"}{entry.id === routing.defaultProviderId ? " · workspace default" : ""}</option>)}
-            </select>
-            <select className="gx-select" aria-label={`Model for ${purpose.label}`} disabled={!purpose.providerId} value={purpose.model || (provider?.defaultModel && models.some((m) => m.id === provider.defaultModel) ? provider.defaultModel : "")}
-              onChange={(event) => void assign(purpose.id, { model: event.target.value }, purpose)}>
-              <option value="">{provider?.defaultModel ? `Provider default · ${provider.defaultModel}` : "Provider default"}</option>
-              {models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-              {isCustom && <option value={purpose.model}>{purpose.model} · custom</option>}
-            </select>
+            <AnimatedSelect
+              ariaLabel={`Provider for ${purpose.label}`}
+              value={purpose.providerId}
+              disabled={busySaving(saving)}
+              onValueChange={(nextProviderId) => void assign(purpose.id, { providerId: nextProviderId, model: "" }, purpose)}
+              options={[
+                { value: "", label: "Automatic — default provider chain" },
+                ...candidates.map((entry) => ({
+                  value: entry.id,
+                  label: `${entry.name}${entry.hasKey ? "" : " (no key)"}${entry.id === routing.defaultProviderId ? " · workspace default" : ""}`,
+                })),
+              ]}
+            />
+            <AnimatedSelect
+              ariaLabel={`Model for ${purpose.label}`}
+              disabled={!purpose.providerId}
+              value={purpose.model || (provider?.defaultModel && models.some((m) => m.id === provider.defaultModel) ? provider.defaultModel : "")}
+              onValueChange={(nextModel) => void assign(purpose.id, { model: nextModel }, purpose)}
+              options={[
+                { value: "", label: provider?.defaultModel ? `Provider default · ${provider.defaultModel}` : "Provider default" },
+                ...models.map((model) => ({ value: model.id, label: model.label })),
+                ...(isCustom ? [{ value: purpose.model, label: `${purpose.model} · custom` }] : []),
+              ]}
+            />
             <button type="button" className="gx-btn gx-btn-ghost" onClick={() => setCustomOpen((items) => items.includes(purpose.id) ? items.filter((id) => id !== purpose.id) : [...items, purpose.id])}>
               {customOpen.includes(purpose.id) ? "Close" : "Custom ID"}
             </button>

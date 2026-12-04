@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { Atom, BookOpen, Compass, GraduationCap, Hammer, Map, Sparkles, Swords, Telescope } from "lucide-react";
 import { DEFAULT_MODE, MODULE_LABEL, MODES, type ModuleId, type ModeDefinition } from "@/lib/modes";
+import { MOTION_SPRING, useReducedMotion } from "@/lib/motion";
 
 const ICONS: Record<ModeDefinition["icon"], typeof BookOpen> = {
   book: BookOpen,
@@ -136,6 +138,7 @@ export default function ModeSelector({
   compact?: boolean;
 }) {
   const modes = MODES[module];
+  const reduced = useReducedMotion();
   return (
     <section className="gx-modes" aria-label={label ?? `${MODULE_LABEL[module]} modes`}>
       <div className="gx-modes-head">
@@ -155,6 +158,14 @@ export default function ModeSelector({
               onClick={() => onChange(mode.id)}
               style={{ ["--mode" as string]: mode.accent }}
             >
+              {active && (
+                <motion.span
+                  layoutId={`gx-mode-pill-${module}-${compact ? "compact" : "full"}`}
+                  transition={reduced ? { duration: 0 } : MOTION_SPRING.snappy}
+                  className="pointer-events-none absolute inset-0 rounded-[9px] border border-[var(--mode)] opacity-25"
+                  aria-hidden="true"
+                />
+              )}
               <span className="gx-mode-icon" aria-hidden="true">
                 <Icon size={16} />
               </span>

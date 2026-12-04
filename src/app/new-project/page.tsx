@@ -2,42 +2,49 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { BrainCircuit, Folder, Globe, Hammer, Layers, Palette, Rocket, Settings, Terminal } from "lucide-react";
+import { ArrowLeft, FolderKanban, Sparkles } from "lucide-react";
 import Shell from "@/components/Shell";
-import { Badge, Button, Field, Panel } from "@/components/ui";
+import { Button, Field, Panel } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import { api } from "@/lib/client";
 
 export default function NewProjectPage() {
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [workspace, setWorkspace] = useState("brainstorm");
+  const [restrictions, setRestrictions] = useState("");
+  const [style, setStyle] = useState<"clear" | "concise" | "detailed">("clear");
+  const [workspace, setWorkspace] = useState<"absorb" | "brainstorm" | "forge">("brainstorm");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const createProject = async () => {
     if (!name.trim()) {
-      setError("Project name is required");
+      setError("Project name is required.");
       return;
     }
     if (!instructions.trim()) {
-      setError("Project instructions are required");
+      setError("Project instructions are required.");
       return;
     }
 
+    setBusy(true);
+    setError("");
     try {
-      const result: any = await api("projects", {
+      const result = await api<{ project: { id: string } }>("projects", {
+        method: "POST",
         action: "create",
         body: {
-          name,
-          goal: instructions,
+          name: name.trim(),
+          goal: instructions.trim().slice(0, 480),
           mode: workspace,
           status: "active",
           personality_name: "default",
-          personality_role: "assistant",
+          personality_role: workspace === "forge" ? "engineer" : workspace === "absorb" ? "tutor" : "thinker",
           personality_traits: "analytical",
-          personality_instructions: instructions,
-          personality_style: "clear",
-          personality_goals: "",
-          personality_restrictions: "",
+          personality_instructions: instructions.trim(),
+          personality_style: style,
+          personality_goals: instructions.trim().slice(0, 480),
+          personality_restrictions: restrictions.trim(),
           files: [],
           skills: [],
           agents: [],
@@ -47,58 +54,91 @@ export default function NewProjectPage() {
       });
       window.location.href = `/project/${result.project.id}`;
     } catch (err) {
-      setError("Failed to create project. Please try again.");
+      setError(err instanceof Error ? err.message : "Failed to create project.");
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <Shell env="genesis" title="New Project">
-      <div className="min-h-screen bg-background p-4 md:p-8">
-        <h1 className="font-2xl font-bold mb-4">New Project</h1>
-
-        <Panel>
-          <h2 className="font-semibold mb-3">Project Name</h2>
-          <Field label="Name">
-            <input type="text" placeholder="e.g. Math Tutor" value={name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)} required className="w-full px-3 py-2 rounded-md border border-border bg-background text-foreground" />
-          </Field>
-        </Panel>
-
-        <Panel>
-          <h2 className="font-semibold mb-3">Project Instructions</h2>
-          <Field label="Instructions">
-            <textarea placeholder="Describe what this project should do..." rows={4} value={instructions} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInstructions(e.target.value)} required className="w-full px-3 py-2 rounded-md border border-border bg-background text-foreground" />
-          </Field>
-        </Panel>
-
-        <Panel>
-          <h2 className="font-semibold mb-3">Starting Environment</h2>
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="radio" name="workspace" value="absorb" checked={workspace === "absorb"} onChange={() => setWorkspace("absorb")} />
-              <span>Absorb — Guided Learning</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="radio" name="workspace" value="brainstorm" checked={workspace === "brainstorm"} onChange={() => setWorkspace("brainstorm")} />
-              <span>Brainstorm — Collaborative Thinking</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="radio" name="workspace" value="forge" checked={workspace === "forge"} onChange={() => setWorkspace("forge")} />
-              <span>Forge — Building & Implementation</span>
-            </label>
-          </div>
-        </Panel>
-
-        <div className="mt-6 flex gap-3">
-          <Button onClick={createProject} disabled={!name.trim() || !instructions.trim()}>
-            Create Project
-          </Button>
+    <Shell env="genesis" title="New Project" subtitle="Reusable persona, instructions, and module launch context">
+      <div className="stack" style={{ maxWidth: 820 }}>
+        <div className="row wrap">
+          <Link href="/" className="gx-btn gx-btn-ghost">
+            <ArrowLeft className="h-4 w-4" /> Back to Workspaces
+          </Link>
         </div>
 
-        {error && (
-          <div className="mt-3 p-2 rounded bg-error/10 text-error border border-error/20 text-sm">
-            {error}
+        <Panel>
+          <div className="stack">
+            <div className="row">
+              <FolderKanban className="h-4 w-4 text-[var(--accent)]" />
+              <h2 className="gx-panel-title">Project Identity</h2>
+            </div>
+            <Field label="Project Name">
+              <input
+                type="text"
+                className="gx-input"
+                placeholder="e.g. Distributed Systems Study Kit"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="Project Instructions" hint="Applied automatically whenever this project is linked inside Absorb, Brainstorm, or Forge.">
+              <textarea
+                className="gx-textarea"
+                placeholder="Describe goals, domain standards, grading criteria, or coding conventions..."
+                rows={4}
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                required
+              />
+            </Field>
+            <div className="gx-grid gx-grid-2">
+              <Field label="Response Style">
+                <AnimatedSelect
+                  ariaLabel="Response style"
+                  value={style}
+                  onValueChange={(value) => setStyle(value as "clear" | "concise" | "detailed")}
+                  options={[
+                    { value: "clear", label: "Clear & balanced" },
+                    { value: "concise", label: "Concise" },
+                    { value: "detailed", label: "Detailed" },
+                  ]}
+                />
+              </Field>
+              <Field label="Default Starting Module">
+                <AnimatedSelect
+                  ariaLabel="Default starting module"
+                  value={workspace}
+                  onValueChange={(value) => setWorkspace(value as "absorb" | "brainstorm" | "forge")}
+                  options={[
+                    { value: "absorb", label: "Absorb — Learning" },
+                    { value: "brainstorm", label: "Brainstorm — Thinking" },
+                    { value: "forge", label: "Forge — Building" },
+                  ]}
+                />
+              </Field>
+            </div>
+            <Field label="Guardrails & Restrictions (optional)">
+              <textarea
+                className="gx-textarea"
+                placeholder="e.g. Cite selected sources explicitly; never fabricate telemetry or benchmarks."
+                rows={2}
+                value={restrictions}
+                onChange={(e) => setRestrictions(e.target.value)}
+              />
+            </Field>
+            {error && <p className="gx-status-err">{error}</p>}
+            <div className="row wrap">
+              <Button onClick={createProject} disabled={busy || !name.trim() || !instructions.trim()}>
+                <Sparkles className="h-4 w-4" />
+                {busy ? "Creating…" : "Create Project"}
+              </Button>
+            </div>
           </div>
-        )}
+        </Panel>
       </div>
     </Shell>
   );

@@ -6,7 +6,11 @@ import { ArrowRight, Check, Cpu, LoaderCircle, Play, Save, Sliders, Sparkles, Te
 import Shell from "@/components/Shell";
 import PersonalAgentStudio from "@/components/PersonalAgentStudio";
 import PremiumGate from "@/components/PremiumGate";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Field, Note, Panel } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api } from "@/lib/client";
 import type { AgentConfig } from "@/lib/types";
 
@@ -100,6 +104,7 @@ function StudioBody() {
     setBusy(true);
     setError("");
     setResult(null);
+    setAgentActivity(agent.id, "working");
     try {
       const output = await api<RunResult>("agents", {
         method: "POST",
@@ -107,8 +112,12 @@ function StudioBody() {
         body: { agent: agent.id, brief: brief.trim() },
       });
       setResult(output);
+      setAgentActivity(agent.id, output.error ? "error" : "success");
+      window.setTimeout(() => setAgentActivity(agent.id, "idle"), 1800);
       await load();
     } catch (err) {
+      setAgentActivity(agent.id, "error");
+      window.setTimeout(() => setAgentActivity(agent.id, "idle"), 1800);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -139,7 +148,7 @@ function StudioBody() {
         <PersonalAgentStudio onChange={() => void load()} />
 
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             <Panel
               title="Configure an agent"
               subtitle={`${enabledCount} of ${agents.length} agents enabled`}
@@ -177,6 +186,14 @@ function StudioBody() {
                     <Badge tone={entry.enabled ? "good" : "neutral"}>{entry.enabled ? "enabled" : "disabled"}</Badge>
                   </div>
 
+                  <AgentCompanion
+                    variant="studio"
+                    agentId={agent.id}
+                    accentColor={agent.accent}
+                    stateOverride={!entry.enabled ? "sleeping" : busy ? "working" : undefined}
+                    height={210}
+                  />
+
                   <div className="gx-agent-caps">
                     {agent.capabilities.map((capability) => (
                       <span key={capability}>{capability}</span>
@@ -212,9 +229,16 @@ function StudioBody() {
                     </Field>
 
                     <Field label="Model provider" hint="The same saved configuration is used in debates.">
-                      <select className="gx-select" value={entry.provider ?? "auto"} onChange={(event) => patch({ provider: event.target.value as "auto" | "openai" | "anthropic", model: "" })}>
-                        <option value="auto">Automatic provider</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option>
-                      </select>
+                      <AnimatedSelect
+                        ariaLabel="Model provider"
+                        value={entry.provider ?? "auto"}
+                        onValueChange={(value) => patch({ provider: value as "auto" | "openai" | "anthropic", model: "" })}
+                        options={[
+                          { value: "auto", label: "Automatic provider" },
+                          { value: "openai", label: "OpenAI" },
+                          { value: "anthropic", label: "Anthropic" },
+                        ]}
+                      />
                     </Field>
                     <Field label="Exact model ID (optional)" hint="Leave blank to use the chosen tier's server default.">
                       <input className="gx-input" value={entry.model ?? ""} disabled={!entry.provider || entry.provider === "auto"} onChange={(event) => patch({ model: event.target.value })} placeholder="Server-configured model" maxLength={100} />
@@ -274,9 +298,9 @@ function StudioBody() {
                 </div>
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="How configuration is applied" subtitle="Server-side, on every handoff">
               <ul className="gx-bullets">
                 <li>Disabled agents are rejected by the API, not merely hidden in the UI.</li>
@@ -323,7 +347,7 @@ function StudioBody() {
                 )}
               </Panel>
             )}
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

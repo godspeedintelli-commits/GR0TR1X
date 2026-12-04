@@ -19,7 +19,11 @@ import {
 } from "lucide-react";
 import Shell from "@/components/Shell";
 import PremiumGate from "@/components/PremiumGate";
+import AgentUniverseScene, { type AgentRosterStatus } from "@/components/agents3d/AgentUniverseScene";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Field, Note, Panel, Spinner } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
+import { setAgentActivity, triggerAgentHandoff } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 
 type Agent = {
@@ -32,6 +36,7 @@ type Agent = {
   status: string;
   lastTask: string;
   task?: string;
+  origin?: "prebuilt" | "personal";
 };
 
 type Run = { id: string; agent: string; task: string; status: string; detail: string; durationMs: number; createdAt: string };
@@ -133,6 +138,7 @@ function AgentsBody() {
     }
     setRouting(true);
     setError("");
+    setAgentActivity("orchestrator", "thinking");
     try {
       const result = await api<{ decision: Decision }>("agents", {
         method: "POST",
@@ -140,12 +146,31 @@ function AgentsBody() {
         body: { text, environment },
       });
       setDecision(result.decision);
+      setSelected(result.decision.agent);
+      triggerAgentHandoff("orchestrator", result.decision.agent, result.decision.techniqueName);
+      setAgentActivity(result.decision.agent, "success");
+      window.setTimeout(() => {
+        setAgentActivity("orchestrator", "idle");
+        setAgentActivity(result.decision.agent, "idle");
+      }, 2200);
       const refreshed = await api<AgentsData>("agents");
       setData(refreshed);
     } catch (err) {
+      setAgentActivity("orchestrator", "error");
+      window.setTimeout(() => setAgentActivity("orchestrator", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setRouting(false);
+    }
+  }
+
+  function replayRun(run: Run) {
+    setSelected(run.agent);
+    if (run.agent !== "orchestrator") {
+      triggerAgentHandoff("orchestrator", run.agent, run.task);
+    } else {
+      setAgentActivity("orchestrator", "communicating");
+      window.setTimeout(() => setAgentActivity("orchestrator", "idle"), 1400);
     }
   }
 
@@ -161,6 +186,16 @@ function AgentsBody() {
   }
 
   const topScore = decision?.scores[0]?.score ?? 0;
+
+  const roster: AgentRosterStatus[] = (data?.agents ?? []).map((agent) => ({
+    id: agent.id,
+    name: agent.name,
+    accent: agent.accent,
+    enabled: agent.status === "active",
+    isPersonal: agent.origin === "personal",
+  }));
+
+  const latestRun = data?.runs[0] ?? null;
 
   return (
     <Shell env="agents" title="Agent Universe">
@@ -182,6 +217,16 @@ function AgentsBody() {
         </header>
 
         {error && <div className="gx-error">{error}</div>}
+
+        {roster.length > 0 && (
+          <AgentUniverseScene
+            agents={roster}
+            selectedId={selected}
+            onSelectAgent={setSelected}
+            canReplay={Boolean(latestRun)}
+            onReplayLastHandoff={latestRun ? () => replayRun(latestRun) : undefined}
+          />
+        )}
 
         <div className="gx-agent-grid">
           {data?.agents.map((agent) => (
@@ -217,7 +262,7 @@ function AgentsBody() {
         </div>
 
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             {/* ---------------- prompt inspector ---------------- */}
             <Panel
               title="Agent prompt"
@@ -260,8 +305,8 @@ function AgentsBody() {
                       {prompt.characters.toLocaleString()} chars · {prompt.lines} lines · {prompt.sections.length} sections
                     </span>
                   </div>
-                  <div className="gx-prompt-div" id="agent-prompt">
-                    <pre>{prompt.system}</pre>
+                  <div className="gx-prompt-div" id="agent-prompt" data-no-cursor-fx="true">
+                    <pre data-no-cursor-fx="true">{prompt.system}</pre>
                   </div>
                   <div className="gx-prompt-sections">
                     {prompt.sections.map((section) => (
@@ -314,13 +359,12 @@ function AgentsBody() {
                 />
               </Field>
               <Field label="Coming from" hint="Environment affinity is applied before keyword scoring.">
-                <select className="gx-select" value={environment} onChange={(event) => setEnvironment(event.target.value)}>
-                  {ENVIRONMENTS.map((entry) => (
-                    <option key={entry.value} value={entry.value}>
-                      {entry.label}
-                    </option>
-                  ))}
-                </select>
+                <AnimatedSelect
+                  ariaLabel="Coming from environment"
+                  value={environment}
+                  onValueChange={setEnvironment}
+                  options={ENVIRONMENTS}
+                />
               </Field>
               <div className="gx-submit-row">
                 <span>Try an @mention, an environment, or plain language.</span>
@@ -382,13 +426,16 @@ function AgentsBody() {
                   {data.runs.map((run) => (
                     <li key={run.id}>
                       <span className="gx-run-dot" />
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <b>{run.task}</b>
                         <p>{run.detail}</p>
                         <small>
                           {run.agent} · {run.status} · {run.durationMs}ms · {relative(run.createdAt)}
                         </small>
                       </div>
+                      <Button variant="ghost" onClick={() => replayRun(run)}>
+                        Replay 3D
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -400,9 +447,9 @@ function AgentsBody() {
                 />
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="Who handles what" subtitle="Environment → primary agent">
               <ul className="gx-bullets">
                 {Object.entries(data?.environment ?? {}).map(([key, agent]) => (
@@ -437,7 +484,7 @@ function AgentsBody() {
                 </li>
               </ul>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

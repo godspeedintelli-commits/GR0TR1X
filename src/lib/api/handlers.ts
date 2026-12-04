@@ -17,9 +17,13 @@ import {
   knowledgeNodes,
   misconceptions,
   missions,
+  notebooks,
+  notebookSources,
   preferences,
   reviewItems,
   simulations,
+  storySessions,
+  thinkingCanvases,
   transferChallenges,
   projects,
   tasks,
@@ -57,12 +61,35 @@ import {
 import type { SimDirectorPlan, SimDomainAnalysis, SimLearningMessage, SimVersionSnapshot, ImportedSource, MemoryKind } from "@/lib/types";
 import type { SharedContext } from "@/lib/sim-agents";
 import { MAX_IMPORTS, MEMORY_KINDS, MemoryError, listMemoryItems, loadImportedSources, memoryBlock, mergeImports, parseRefs } from "@/lib/shared-memory";
+import {
+  buildSelectedSourcesContext,
+  buildSessionSummarySnapshot,
+  chunkText,
+  extractFromUrl,
+  getNotebookSelectedSources,
+  listImportableSessions,
+  validatePublicSourceUrl,
+} from "@/lib/sources";
+import { analyzeCanvasWithAi, starterCanvasData } from "@/lib/canvas";
+import {
+  advanceStoryTurn,
+  createStoryScenario,
+  executeStoryQuery,
+  sanitizeStoryForClient,
+  STORY_GENRES,
+  verifyStorySolution,
+} from "@/lib/story";
 import { MODES, getMode, isValidMode } from "@/lib/modes";
 import { canFormalize, coverageStats, emptyDiscovery, evaluateStep, formalizeTopic, gradeDiscoveryAssessment, planDiscovery } from "@/lib/discovery";
 import type {
   AssessmentItem,
   AssessmentReport,
   AssessmentResult,
+  CanvasActivityEntry,
+  CanvasCluster,
+  CanvasEdge,
+  CanvasNode,
+  CanvasViewport,
   ChatMessage,
   Controls,
   DiscoveryStep,
@@ -80,7 +107,18 @@ import type {
   SourceDoc,
   DiscoveryState,
   AbsorbRoadmap,
+  StoryGenre,
+  StoryHypothesis,
+  StoryState,
+  StoryWorld,
+  WorkspaceSourcePolicy,
 } from "@/lib/types";
+import {
+  compileWorkspaceDirective,
+  createInstructionSnapshot,
+  emptyWorkspaceInstructions,
+  normalizeWorkspaceInstructions,
+} from "@/lib/workspace-instructions";
 
 export class HttpError extends Error {
   status: number;
@@ -236,11 +274,12 @@ function importsAsSources(imports: ImportedSource[], offset: number): SourceDoc[
   }));
 }
 
-async function sharedContextFor(ctx: Ctx, imports: ImportedSource[]): Promise<SharedContext> {
+async function sharedContextFor(ctx: Ctx, imports: ImportedSource[], workspaceDirective = ""): Promise<SharedContext> {
   const snapshot = await learnerSnapshot(ctx.user.id);
   return {
     text: memoryBlock(imports),
     learner: { strong: snapshot.strong, weak: snapshot.weak, mistakes: snapshot.mistakes, goals: snapshot.goals },
+    workspaceInstructions: workspaceDirective || undefined,
   };
 }
 
@@ -306,6 +345,62 @@ async function runAgent(userId: string, agentId: string, task: string, detail: s
   await logAgentRun(userId, { agent: agentId, task, status, detail, durationMs });
 }
 
+async function loadActiveGrounding(ctx: Ctx, notebookId?: string, projectId?: string) {
+  let notebookPrompt = "";
+  let workspaceDirective = "";
+  let sourceUsage: WorkspaceSourcePolicy = "combine_general";
+  let citations: {
+    citeKey: string;
+    sourceId: string;
+    sourceName: string;
+    chunkId: string;
+    location: string;
+    excerpt: string;
+  }[] = [];
+
+  if (notebookId) {
+    const [nb] = await db
+      .select()
+      .from(notebooks)
+      .where(and(eq(notebooks.id, notebookId), eq(notebooks.userId, ctx.user.id)))
+      .limit(1);
+    if (nb) {
+      const normalized = normalizeWorkspaceInstructions(nb.instructions);
+      sourceUsage = normalized.sourceUsage;
+      workspaceDirective = compileWorkspaceDirective({
+        workspaceTitle: nb.title,
+        instructions: normalized,
+      });
+      const nbSources = await getNotebookSelectedSources(ctx.user.id, notebookId);
+      const built = buildSelectedSourcesContext(nbSources);
+      notebookPrompt = built.promptBlock;
+      citations = built.citationCatalog;
+    }
+  }
+
+  let projectDirective = "";
+  if (projectId) {
+    const [proj] = await db
+      .select()
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.userId, ctx.user.id)))
+      .limit(1);
+    if (proj) {
+      projectDirective = [
+        `Active Project Context: ${proj.name} (${proj.mode})`,
+        proj.goal ? `Goal: ${proj.goal}` : "",
+        proj.personality_instructions ? `Instructions: ${proj.personality_instructions}` : "",
+        proj.personality_restrictions ? `Restrictions: ${proj.personality_restrictions}` : "",
+        proj.personality_style ? `Style: ${proj.personality_style}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+  }
+
+  return { notebookPrompt, citations, projectDirective, workspaceDirective, sourceUsage };
+}
+
 /* ---------------------------------- absorb --------------------------------- */
 
 async function absorbCreate(ctx: Ctx) {
@@ -317,6 +412,8 @@ async function absorbCreate(ctx: Ctx) {
       controls: controlsSchema.partial().optional(),
       sources: z.array(z.object({ name: z.string().max(200), kind: z.string().max(60), excerpt: z.string().max(4000) })).optional(),
       importRefs: z.unknown().optional(),
+      notebookId: z.string().max(80).optional(),
+      projectId: z.string().max(80).optional(),
     }),
     ctx.body,
   );
@@ -329,16 +426,29 @@ async function absorbCreate(ctx: Ctx) {
   }));
   const imported = await resolveImports(ctx, body.importRefs);
   const sources: SourceDoc[] = [...pasted, ...importsAsSources(imported, pasted.length)];
+  const grounding = await loadActiveGrounding(ctx, body.notebookId, body.projectId);
 
   if (body.mode === "intuitive") {
-    return intuitiveCreate(ctx, { topic: body.topic, goal: body.goal, sources }, controls);
+    return intuitiveCreate(
+      ctx,
+      {
+        topic: body.topic,
+        goal: body.goal,
+        sources,
+        notebookPrompt: grounding.notebookPrompt,
+        projectDirective: grounding.projectDirective,
+        workspaceDirective: grounding.workspaceDirective,
+        citations: grounding.citations,
+      },
+      controls,
+    );
   }
   const snapshot = await learnerSnapshot(ctx.user.id);
   const lens = getLens(ctx.user.lens);
   const started = Date.now();
   const { data, result } = await generateJson<TeachPayload>({
     task: "teach",
-    system: `Reply ONLY with JSON: {"reply": string, "question": string, "check": {"concept": string, "result": "correct|partial|incorrect", "note": string} | null, "concepts": string[]}. "reply" is your teaching move (short). "question" is ONE check-for-understanding question. "check" is set only when the learner actually demonstrated a concept. "concepts" lists new concept names you introduced.`,
+    system: `Reply ONLY with JSON: {"reply": string, "question": string, "check": {"concept": string, "result": "correct|partial|incorrect", "note": string} | null, "concepts": string[]}. "reply" is your teaching move (short). "question" is ONE check-for-understanding question. "check" is set only when the learner actually demonstrated a concept. "concepts" lists new concept names you introduced. If selectedSources are provided, ground explanations in them and cite matching [S#c#] tags accurately. If workspaceInstructions are provided, adapt tone, focus, rules, and source grounding policy strictly to them without overriding factual honesty.`,
     payload: {
       topic: body.topic,
       goal: body.goal ?? "",
@@ -347,6 +457,9 @@ async function absorbCreate(ctx: Ctx) {
       weak: snapshot.weak,
       lens: lensContext(lens),
       materials: materialsOf(sources),
+      selectedSources: grounding.notebookPrompt || undefined,
+      projectContext: grounding.projectDirective || undefined,
+      workspaceInstructions: grounding.workspaceDirective || undefined,
     },
   });
   const reply = data?.reply ?? result.text;
@@ -372,12 +485,14 @@ async function absorbCreate(ctx: Ctx) {
           fallback: result.fallback,
           error: result.error,
           materials: sources.map((source) => ({ name: source.name, kind: source.kind })),
+          citations: grounding.citations.length ? grounding.citations : undefined,
         }),
       ],
       controls,
       sources,
-      roadmap: { parts: [], currentPartIndex: 0 },
-      learnedParts: [{ partId: firstPart.id, mastered: false }],
+      concepts,
+      roadmap,
+      learnedParts: firstPart ? [{ partId: firstPart.id, mastered: false }] : [],
     })
     .returning();
   await runAgent(ctx.user.id, ENVIRONMENT_AGENT.absorb, `Teach ${body.topic}`, `Opened a learning session on "${body.topic}".`, Date.now() - started);
@@ -405,12 +520,12 @@ async function buildRoadmap(topic: string, controls: Controls): Promise<{ parts:
     payload: { topic, controls: { difficulty: controls.difficulty, depth: controls.depth } },
   });
   const elapsed = Date.now() - started;
-  if (result) {
-    console.error(`AI roadmap generation failed after ${elapsed}ms: ${result.text.slice(0, 200)}`);
+  if (result.fallback || !data) {
+    console.warn(`AI roadmap generation fallback after ${elapsed}ms: ${result.text.slice(0, 160)}`);
   }
   const roadmap = data?.roadmap ?? { summary: `Roadmap for ${topic}`, parts: [] };
   // If the AI didn't return proper parts, create minimal defaults
-  const parts = roadmap.parts.length ? roadmap.parts : [
+  const parts = Array.isArray(roadmap?.parts) && roadmap.parts.length ? roadmap.parts : [
     {
       id: "part-1",
       title: "Fundamentals",
@@ -480,8 +595,8 @@ Make the prompt specific and scenario-based. Do not include any prose or reasoni
     payload: { topic, difficulty: controls.difficulty },
   });
   const elapsed = Date.now() - started;
-  if (result) {
-    console.error(`AI quiz generation failed after ${elapsed}ms: ${result.text.slice(0, 200)}`);
+  if (result.fallback || !data) {
+    console.warn(`AI quiz generation fallback after ${elapsed}ms: ${result.text.slice(0, 160)}`);
   }
   return data ?? {
     id: `quiz-app-${Date.now()}`,
@@ -497,12 +612,15 @@ async function absorbRespond(ctx: Ctx) {
   const userText = text(ctx.body.text, 8000);
   if (!userText) throw new HttpError(400, "Write your attempt before continuing.");
   if (session.mode === "intuitive") return intuitiveStep(ctx, session, userText);
+  const notebookId = text(ctx.body.notebookId, 80);
+  const projectId = text(ctx.body.projectId, 80);
+  const grounding = await loadActiveGrounding(ctx, notebookId, projectId);
   const snapshot = await learnerSnapshot(ctx.user.id);
   const lens = getLens(ctx.user.lens);
   const started = Date.now();
   const { data, result } = await generateJson<TeachPayload>({
     task: "teach",
-    system: `Reply ONLY with JSON: {"reply": string, "question": string, "check": {"concept": string, "result": "correct|partial|incorrect", "note": string} | null, "concepts": string[]}. "reply" teaches one idea and briefly evaluates the learner's attempt (say exactly what is right and what is wrong). "question" is ONE next question, not a list. "check" is set only when the learner actually demonstrated a concept, and "note" must state the specific reasoning that was right or wrong.`,
+    system: `Reply ONLY with JSON: {"reply": string, "question": string, "check": {"concept": string, "result": "correct|partial|incorrect", "note": string} | null, "concepts": string[]}. "reply" teaches one idea and briefly evaluates the learner's attempt (say exactly what is right and what is wrong). "question" is ONE next question, not a list. "check" is set only when the learner actually demonstrated a concept, and "note" must state the specific reasoning that was right or wrong. If selectedSources are provided, ground claims in them and cite [S#c#] tags verbatim. If workspaceInstructions are provided, follow their persona, rules, and source grounding policy strictly without overriding factual honesty.`,
     payload: {
       topic: session.topic,
       goal: session.goal,
@@ -512,6 +630,9 @@ async function absorbRespond(ctx: Ctx) {
       weak: snapshot.weak,
       lens: lensContext(lens),
       materials: materialsOf(session.sources) || undefined,
+      selectedSources: grounding.notebookPrompt || undefined,
+      projectContext: grounding.projectDirective || undefined,
+      workspaceInstructions: grounding.workspaceDirective || undefined,
       history: session.messages.slice(-12).map((entry) => `${entry.role}: ${entry.text}`),
     },
   });
@@ -523,7 +644,7 @@ async function absorbRespond(ctx: Ctx) {
   for (const concept of concepts) await touchConcept(ctx.user.id, concept, session.topic);
 
   // Update roadmap and handle quiz
-  let learnedParts = session.learnedParts || [];
+  const learnedParts = [...(session.learnedParts || [])];
   let currentPartIndex = session.roadmap?.currentPartIndex ?? 0;
 
   // Mark current part as complete if user answered correctly
@@ -537,27 +658,38 @@ async function absorbRespond(ctx: Ctx) {
         quizResult: outcome === "incorrect" ? {
           questionId: `quiz-${currentPartIndex + 1}`,
           userAnswer: userText.slice(0, 500),
-          isCorrect: outcome !== "incorrect",
-          explanation: data.check.note ?? "",
+          isCorrect: false,
+          feedback: data.check.note ?? "",
         } : undefined,
       };
     }
     // Advance to next part if mastered
     if (outcome === "correct") {
-      currentPartIndex = Math.min(currentPartIndex + 1, session.roadmap?.parts?.length ?? 5 - 1);
+      currentPartIndex = Math.min(currentPartIndex + 1, Math.max(0, (session.roadmap?.parts?.length ?? 5) - 1));
     }
   }
 
   // If we've advanced past all parts, add a final application quiz
-  const allPartsMastered = learnedParts.length > 0 && learnedParts.every((p: any) => p.mastered);
+  const allPartsMastered = learnedParts.length > 0 && learnedParts.every((p) => p.mastered);
   let finalQuiz = null;
   if (allPartsMastered && currentPartIndex >= (session.roadmap?.parts?.length ?? 5)) {
     finalQuiz = await generateApplicationQuiz(session.topic, session.controls);
   }
 
+  const userMessage = message("user", userText);
+  const mentorMessage = message("assistant", reply, {
+    question,
+    check: data?.check ?? null,
+    finalQuiz,
+    provider: result.provider,
+    fallback: result.fallback,
+    error: result.error,
+    citations: grounding.citations.length ? grounding.citations : undefined,
+  });
+
   const [updated] = await db
     .update(absorbSessions)
-    .set({ messages: [...session.messages, userMessage, mentorMessage], learnedParts, roadmap: { ...session.roadmap, currentPartIndex }, updatedAt: new Date() })
+    .set({ messages: [...session.messages, userMessage, mentorMessage], learnedParts, roadmap: { ...(session.roadmap ?? { parts: [], currentPartIndex: 0 }), currentPartIndex }, updatedAt: new Date() })
     .where(eq(absorbSessions.id, session.id))
     .returning();
   await runAgent(ctx.user.id, ENVIRONMENT_AGENT.absorb, `Continue teaching ${session.topic}`, `Checked a learner attempt on "${session.topic}".`, Date.now() - started);
@@ -567,12 +699,28 @@ async function absorbRespond(ctx: Ctx) {
 
 /* ------------------- absorb · learn intuitively (discovery) ---------------- */
 
-type IntuitiveCreateBody = { topic: string; goal?: string; sources?: SourceDoc[] };
+type IntuitiveCreateBody = {
+  topic: string;
+  goal?: string;
+  sources?: SourceDoc[];
+  notebookPrompt?: string;
+  projectDirective?: string;
+  workspaceDirective?: string;
+  citations?: {
+    citeKey: string;
+    sourceId: string;
+    sourceName: string;
+    chunkId: string;
+    location: string;
+    excerpt: string;
+  }[];
+};
 
 async function intuitiveCreate(ctx: Ctx, body: IntuitiveCreateBody, controls: Controls) {
   const snapshot = await learnerSnapshot(ctx.user.id);
   const started = Date.now();
-  const plan = await planDiscovery({ topic: body.topic, goal: body.goal ?? "", known: snapshot.strong, weak: snapshot.weak, materials: materialsOf(body.sources ?? []) });
+  const combinedMaterials = [materialsOf(body.sources ?? []), body.notebookPrompt ?? "", body.projectDirective ?? "", body.workspaceDirective ?? ""].filter(Boolean).join("\n\n").slice(0, 14000);
+  const plan = await planDiscovery({ topic: body.topic, goal: body.goal ?? "", known: snapshot.strong, weak: snapshot.weak, materials: combinedMaterials });
   const discovery = plan.discovery;
   const first = message("assistant", plan.opening, {
     question: plan.opening,
@@ -582,6 +730,7 @@ async function intuitiveCreate(ctx: Ctx, body: IntuitiveCreateBody, controls: Co
     provider: plan.provider,
     fallback: plan.fallback,
     error: plan.error,
+    citations: body.citations?.length ? body.citations : undefined,
   });
   const [session] = await db
     .insert(absorbSessions)
@@ -606,6 +755,8 @@ async function intuitiveStep(ctx: Ctx, session: AbsorbRow, userText: string) {
   const state = (session.discovery ?? emptyDiscovery()) as DiscoveryState;
   const intentBody = text(ctx.body.intent, 20);
   const intent = intentBody === "hint" || intentBody === "finish" ? intentBody : "continue";
+  const grounding = await loadActiveGrounding(ctx, text(ctx.body.notebookId, 80), text(ctx.body.projectId, 80));
+  const combinedMaterials = [materialsOf(session.sources), grounding.notebookPrompt, grounding.projectDirective, grounding.workspaceDirective].filter(Boolean).join("\n\n").slice(0, 14000);
   const started = Date.now();
   const outcome = await evaluateStep({
     topic: session.topic,
@@ -615,7 +766,7 @@ async function intuitiveStep(ctx: Ctx, session: AbsorbRow, userText: string) {
     intent,
     controls: session.controls as unknown as Record<string, unknown>,
     history: session.messages.map((entry) => `${entry.role}: ${entry.text}`),
-    materials: materialsOf(session.sources),
+    materials: combinedMaterials,
   });
 
   const userMessage = message("user", userText);
@@ -630,6 +781,7 @@ async function intuitiveStep(ctx: Ctx, session: AbsorbRow, userText: string) {
     provider: outcome.provider,
     fallback: outcome.fallback,
     error: outcome.error,
+    citations: grounding.citations.length ? grounding.citations : undefined,
   });
 
   const discovery = outcome.state;
@@ -853,10 +1005,13 @@ async function brainstormCreate(ctx: Ctx) {
       problem: z.string().min(3).max(3000),
       title: z.string().max(200).optional(),
       importRefs: z.unknown().optional(),
+      notebookId: z.string().max(80).optional(),
+      projectId: z.string().max(80).optional(),
     }),
     ctx.body,
   );
   const imported = await resolveImports(ctx, body.importRefs);
+  const grounding = await loadActiveGrounding(ctx, body.notebookId, body.projectId);
   const mode = BRAINSTORM_MODES[body.mode];
   const snapshot = await learnerSnapshot(ctx.user.id);
   const started = Date.now();
@@ -865,8 +1020,8 @@ async function brainstormCreate(ctx: Ctx) {
   const { data, result } = await generateJson<MentorPayload & ThinkPayload>({
     task: mode.task as "mentor",
     system: isScratch
-      ? `Reply ONLY with JSON: {"reply": string, "question": string, "check": null, "advance": false, "review": null}. NEVER give the answer, the final formula or the unreached next step. "reply" acknowledges and evaluates the user's reasoning in at most three sentences. "question" is exactly ONE question that moves their thinking forward.`
-      : `Reply ONLY with JSON: {"reply": string, "question": string, "findings": [{"kind": "fact|opinion|assumption|hypothesis|uncertainty", "text": string}]}. "reply" is substantive but focused. "question" is ONE next question. "findings" lists at most three labelled insights from this turn.`,
+      ? `Reply ONLY with JSON: {"reply": string, "question": string, "check": null, "advance": false, "review": null}. NEVER give the answer, the final formula or the unreached next step. "reply" acknowledges and evaluates the user's reasoning in at most three sentences. "question" is exactly ONE question that moves their thinking forward. Respect workspaceInstructions if provided.`
+      : `Reply ONLY with JSON: {"reply": string, "question": string, "findings": [{"kind": "fact|opinion|assumption|hypothesis|uncertainty", "text": string}]}. "reply" is substantive but focused. "question" is ONE next question. "findings" lists at most three labelled insights from this turn. When selectedSources are present, cite [S#c#] tags cleanly. When workspaceInstructions are present, adhere to their purpose, tone, rules, and source grounding policy.`,
     payload: {
       mode: body.mode,
       problem: body.problem,
@@ -874,6 +1029,9 @@ async function brainstormCreate(ctx: Ctx) {
       weak: snapshot.weak,
       goals: snapshot.goals,
       sharedMemory: memoryBlock(imported) || undefined,
+      selectedSources: grounding.notebookPrompt || undefined,
+      projectContext: grounding.projectDirective || undefined,
+      workspaceInstructions: grounding.workspaceDirective || undefined,
       history: [],
     },
   });
@@ -886,6 +1044,7 @@ async function brainstormCreate(ctx: Ctx) {
     fallback: result.fallback,
     error: result.error,
     mode: body.mode,
+    citations: grounding.citations.length ? grounding.citations : undefined,
   });
 
   const [session] = await db
@@ -915,6 +1074,7 @@ async function brainstormRespond(ctx: Ctx) {
   if (!userText) throw new HttpError(400, "Write your reasoning before continuing.");
   const mode = BRAINSTORM_MODES[(session.mode as BrainstormMode) ?? "normal"];
   const intent = text(ctx.body.intent, 20) || "continue";
+  const grounding = await loadActiveGrounding(ctx, text(ctx.body.notebookId, 80), text(ctx.body.projectId, 80));
   const snapshot = await learnerSnapshot(ctx.user.id);
   const started = Date.now();
 
@@ -922,10 +1082,10 @@ async function brainstormRespond(ctx: Ctx) {
     task: mode.task as "mentor",
     system:
       session.mode === "scratch"
-        ? `Reply ONLY with JSON: {"reply": string, "question": string, "check": {"concept": string, "result": "correct|partial|incorrect", "note": string} | null, "advance": boolean, "review": string | null}. NEVER give the ready-made answer. Acknowledge correct reasoning precisely, pinpoint the exact faulty inference when wrong, separate right from wrong when partial, and when the user is stuck give a hint that starts small. Ask exactly ONE question. Set "advance" true only when the user's reasoning genuinely earned the next step. Provide "review" only when the user has given a complete, defensible account of their own derivation.`
+        ? `Reply ONLY with JSON: {"reply": string, "question": string, "check": {"concept": string, "result": "correct|partial|incorrect", "note": string} | null, "advance": boolean, "review": string | null}. NEVER give the ready-made answer. Acknowledge correct reasoning precisely, pinpoint the exact faulty inference when wrong, separate right from wrong when partial, and when the user is stuck give a hint that starts small. Ask exactly ONE question. Set "advance" true only when the user's reasoning genuinely earned the next step. Provide "review" only when the user has given a complete, defensible account of their own derivation. Respect workspaceInstructions if provided.`
         : session.mode === "sparring"
-          ? `Reply ONLY with JSON: {"reply": string, "question": string, "findings": [{"kind": "fact|opinion|assumption|hypothesis|uncertainty", "text": string}]}. Challenge the reasoning, never the person. Find the load-bearing assumption, the counterexample, the missing evidence and the cost of being wrong. Ask exactly ONE question.`
-          : `Reply ONLY with JSON: {"reply": string, "question": string, "findings": [{"kind": "fact|opinion|assumption|hypothesis|uncertainty", "text": string}]}. Be a rigorous thinking partner: structure the problem, offer distinct options, weigh trade-offs, and label what is fact, assumption or uncertainty. Ask exactly ONE question.`,
+          ? `Reply ONLY with JSON: {"reply": string, "question": string, "findings": [{"kind": "fact|opinion|assumption|hypothesis|uncertainty", "text": string}]}. Challenge the reasoning, never the person. Find the load-bearing assumption, the counterexample, the missing evidence and the cost of being wrong. Ask exactly ONE question. When selectedSources are present, cite [S#c#] tags cleanly. Follow workspaceInstructions if provided.`
+          : `Reply ONLY with JSON: {"reply": string, "question": string, "findings": [{"kind": "fact|opinion|assumption|hypothesis|uncertainty", "text": string}]}. Be a rigorous thinking partner: structure the problem, offer distinct options, weigh trade-offs, and label what is fact, assumption or uncertainty. Ask exactly ONE question. When selectedSources are present, cite [S#c#] tags cleanly. Follow workspaceInstructions if provided.`,
     payload: {
       mode: session.mode,
       problem: session.problem,
@@ -935,6 +1095,9 @@ async function brainstormRespond(ctx: Ctx) {
       known: snapshot.strong,
       weak: snapshot.weak,
       sharedMemory: memoryBlock(session.imports) || undefined,
+      selectedSources: grounding.notebookPrompt || undefined,
+      projectContext: grounding.projectDirective || undefined,
+      workspaceInstructions: grounding.workspaceDirective || undefined,
       history: session.messages.slice(-14).map((entry) => `${entry.role}: ${entry.text}`),
     },
   });
@@ -948,6 +1111,7 @@ async function brainstormRespond(ctx: Ctx) {
     fallback: result.fallback,
     error: result.error,
     kind: intent === "hint" ? "hint" : session.mode === "scratch" ? "mentor" : "reply",
+    citations: grounding.citations.length ? grounding.citations : undefined,
   });
 
   const findings: Finding[] = (data?.findings ?? [])
@@ -1050,15 +1214,18 @@ async function forgeCreate(ctx: Ctx) {
       mode: z.enum(["learning", "builder"]).default("builder"),
       stack: z.string().max(80).default("TypeScript"),
       importRefs: z.unknown().optional(),
+      notebookId: z.string().max(80).optional(),
+      projectId: z.string().max(80).optional(),
     }),
     ctx.body,
   );
   const imported = await resolveImports(ctx, body.importRefs);
+  const grounding = await loadActiveGrounding(ctx, body.notebookId, body.projectId);
   const snapshot = await learnerSnapshot(ctx.user.id);
   const started = Date.now();
   const { data, result } = await generateJson<CodePayload>({
     task: "code",
-    system: `Reply ONLY with JSON: {"reply": string, "question": string, "plan": string[], "files": [{"path": string, "language": string, "content": string}], "verification": string}. Never claim code was executed or tested. In builder mode propose the smallest complete first version; in learning mode do NOT write the solution — ask the learner to write it.`,
+    system: `Reply ONLY with JSON: {"reply": string, "question": string, "plan": string[], "files": [{"path": string, "language": string, "content": string}], "verification": string}. Never claim code was executed or tested. In builder mode propose the smallest complete first version; in learning mode do NOT write the solution — ask the learner to write it. Ground specs in selectedSources when provided. Follow workspaceInstructions when provided.`,
     payload: {
       goal: body.goal,
       name: body.name,
@@ -1067,10 +1234,13 @@ async function forgeCreate(ctx: Ctx) {
       known: snapshot.strong,
       weak: snapshot.weak,
       sharedMemory: memoryBlock(imported) || undefined,
+      selectedSources: grounding.notebookPrompt || undefined,
+      projectContext: grounding.projectDirective || undefined,
+      workspaceInstructions: grounding.workspaceDirective || undefined,
     },
   });
 
-  const files: FileNode[] = (data?.files ?? []).flatMap((file) => {
+  let files: FileNode[] = (data?.files ?? []).flatMap((file) => {
     if (!file || typeof file.path !== "string") return [];
     return [
       {
@@ -1080,6 +1250,23 @@ async function forgeCreate(ctx: Ctx) {
       },
     ];
   });
+
+  if (files.length === 0 && body.mode === "builder") {
+    const isHtml = /html|web/i.test(body.stack);
+    files = [
+      isHtml
+        ? {
+            path: "index.html",
+            language: "html",
+            content: `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <title>${body.name}</title>\n  <style>\n    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f141c; color: #f3f5f7; }\n    .card { border: 1px solid #252d38; border-radius: 12px; padding: 18px; max-width: 480px; }\n  </style>\n</head>\n<body>\n  <div class="card">\n    <h2>${body.name}</h2>\n    <p>${body.goal}</p>\n  </div>\n</body>\n</html>`,
+          }
+        : {
+            path: /py/i.test(body.stack) ? "main.py" : "src/index.ts",
+            language: body.stack,
+            content: `// ${body.name}\n// Goal: ${body.goal}\n\nexport function init() {\n  return "${body.name.replace(/"/g, "")}";\n}\n`,
+          },
+    ];
+  }
 
   const [project] = await db
     .insert(forgeProjects)
@@ -1100,6 +1287,7 @@ async function forgeCreate(ctx: Ctx) {
           provider: result.provider,
           fallback: result.fallback,
           error: result.error,
+          citations: grounding.citations.length ? grounding.citations : undefined,
         }),
       ],
     })
@@ -1113,10 +1301,11 @@ async function forgeRespond(ctx: Ctx) {
   const project = await loadSession<ForgeRow>(ctx, forgeProjects);
   const userText = text(ctx.body.text, 8000);
   if (!userText) throw new HttpError(400, "Describe what you want to build or ask a question first.");
+  const grounding = await loadActiveGrounding(ctx, text(ctx.body.notebookId, 80), text(ctx.body.projectId, 80));
   const started = Date.now();
   const { data, result } = await generateJson<CodePayload>({
     task: "code",
-    system: `Reply ONLY with JSON: {"reply": string, "question": string, "plan": string[], "files": [{"path": string, "language": string, "content": string}], "verification": string}. Inspect before changing. "files" must contain the complete new content of each file you change. "verification" lists the exact commands the USER should run to prove it works. Never state that anything was executed, tested or verified unless it truly was.`,
+    system: `Reply ONLY with JSON: {"reply": string, "question": string, "plan": string[], "files": [{"path": string, "language": string, "content": string}], "verification": string}. Inspect before changing. "files" must contain the complete new content of each file you change. "verification" lists the exact commands the USER should run to prove it works. Never state that anything was executed, tested or verified unless it truly was. Respect project personality/instructions, workspaceInstructions, and selectedSources when provided.`,
     payload: {
       goal: project.goal,
       name: project.name,
@@ -1124,7 +1313,11 @@ async function forgeRespond(ctx: Ctx) {
       mode: project.mode,
       userText,
       currentFiles: project.files,
+      personality: project.personality,
       sharedMemory: memoryBlock(project.imports) || undefined,
+      selectedSources: grounding.notebookPrompt || undefined,
+      projectContext: grounding.projectDirective || undefined,
+      workspaceInstructions: grounding.workspaceDirective || undefined,
       history: project.messages.slice(-10).map((entry) => `${entry.role}: ${entry.text}`),
     },
   });
@@ -1165,6 +1358,7 @@ async function forgeRespond(ctx: Ctx) {
     provider: result.provider,
     fallback: result.fallback,
     error: result.error,
+    citations: grounding.citations.length ? grounding.citations : undefined,
   });
 
   const [updated] = await db
@@ -1201,6 +1395,81 @@ async function forgeRestore(ctx: Ctx) {
     .returning();
   await logEvent(ctx.user.id, { type: "forge-restore", refId: project.id, label: version.label });
   return updated;
+}
+
+async function forgeSaveFile(ctx: Ctx) {
+  const project = await loadSession<ForgeRow>(ctx, forgeProjects);
+  const path = text(ctx.body.path, 200);
+  if (!path) throw new HttpError(400, "File path is required.");
+  const language = text(ctx.body.language, 40) || project.stack;
+  const content = typeof ctx.body.content === "string" ? ctx.body.content.slice(0, 40000) : "";
+  const merged = new Map(project.files.map((file) => [file.path, file]));
+  merged.set(path, { path, language, content });
+  const files = [...merged.values()];
+  const version: ForgeVersion = {
+    id: uid(),
+    label: `Manual edit ${project.history.length + 1}`,
+    note: `Edited ${path}`,
+    createdAt: nowIso(),
+    files: [...files],
+  };
+  const [updated] = await db
+    .update(forgeProjects)
+    .set({ files, history: [...project.history, version], updatedAt: new Date() })
+    .where(eq(forgeProjects.id, project.id))
+    .returning();
+  return updated;
+}
+
+const DEFAULT_FORGE_PERSONALITY = {
+  personalityName: "default",
+  personalityRole: "assistant",
+  personalityTraits: "analytical",
+  personalityInstructions: "",
+  personalityStyle: "clear",
+  personalityGoals: "",
+  personalityRestrictions: "",
+  personalityTechnicalPreferences: [] as string[],
+};
+
+async function forgePersonalityRoute(ctx: Ctx) {
+  const targetId = ctx.id || text(ctx.body.projectId, 80);
+  const [row] = targetId
+    ? await db.select().from(forgeProjects).where(and(eq(forgeProjects.id, targetId), eq(forgeProjects.userId, ctx.user.id))).limit(1)
+    : await db.select().from(forgeProjects).where(eq(forgeProjects.userId, ctx.user.id)).orderBy(desc(forgeProjects.updatedAt)).limit(1);
+
+  if (ctx.action === "reset") {
+    if (row) {
+      await db.update(forgeProjects).set({ personality: DEFAULT_FORGE_PERSONALITY, updatedAt: new Date() }).where(eq(forgeProjects.id, row.id));
+    }
+    return DEFAULT_FORGE_PERSONALITY;
+  }
+
+  if (ctx.action === "update") {
+    const merged = {
+      ...DEFAULT_FORGE_PERSONALITY,
+      ...(row?.personality ?? {}),
+      ...(typeof ctx.body.personalityName === "string" ? { personalityName: ctx.body.personalityName.slice(0, 80) } : {}),
+      ...(typeof ctx.body.personalityRole === "string" ? { personalityRole: ctx.body.personalityRole.slice(0, 80) } : {}),
+      ...(typeof ctx.body.personalityTraits === "string" ? { personalityTraits: ctx.body.personalityTraits.slice(0, 120) } : {}),
+      ...(typeof ctx.body.personalityInstructions === "string" ? { personalityInstructions: ctx.body.personalityInstructions.slice(0, 4000) } : {}),
+      ...(typeof ctx.body.personalityStyle === "string" ? { personalityStyle: ctx.body.personalityStyle.slice(0, 40) } : {}),
+      ...(typeof ctx.body.personalityGoals === "string" ? { personalityGoals: ctx.body.personalityGoals.slice(0, 1200) } : {}),
+      ...(typeof ctx.body.personalityRestrictions === "string" ? { personalityRestrictions: ctx.body.personalityRestrictions.slice(0, 2000) } : {}),
+      ...(Array.isArray(ctx.body.personalityTechnicalPreferences)
+        ? { personalityTechnicalPreferences: asStringArray(ctx.body.personalityTechnicalPreferences, 24) }
+        : {}),
+    };
+    if (row) {
+      await db.update(forgeProjects).set({ personality: merged, updatedAt: new Date() }).where(eq(forgeProjects.id, row.id));
+    }
+    return merged;
+  }
+
+  return {
+    ...DEFAULT_FORGE_PERSONALITY,
+    ...(row?.personality ?? {}),
+  };
 }
 
 /* ---------------------------------- review --------------------------------- */
@@ -1668,7 +1937,8 @@ async function simRoute(ctx: Ctx) {
     if (request.length < 8) throw new HttpError(400, "Describe what you want to simulate.");
     // Shared brain: the user may build a simulation from any of their own sessions.
     const imports = await resolveImports(ctx, ctx.body.importRefs);
-    const shared = await sharedContextFor(ctx, imports);
+    const grounding = await loadActiveGrounding(ctx, text(ctx.body.notebookId, 80));
+    const shared = await sharedContextFor(ctx, imports, grounding.workspaceDirective);
     let outcome;
     try {
       outcome = await orchestrateSimulationGeneration({ userId: ctx.user.id, request, agentConfig, shared });
@@ -1869,13 +2139,14 @@ async function simRoute(ctx: Ctx) {
     };
 
     if (intent === "modify") {
+      const grounding = await loadActiveGrounding(ctx, text(ctx.body.notebookId, 80));
       const outcome = await orchestrateSimulationGeneration({
         userId: ctx.user.id,
         request: simulation.request,
         previousSpec: simulation.spec,
         modificationPrompt: question,
         agentConfig,
-        shared: await sharedContextFor(ctx, simulation.imports ?? []),
+        shared: await sharedContextFor(ctx, simulation.imports ?? [], grounding.workspaceDirective),
       });
       if (!outcome.ok) {
         const rejectMsg: SimLearningMessage = {
@@ -1932,9 +2203,10 @@ async function simRoute(ctx: Ctx) {
     }
 
     // Standard learning question / explanation grounded in deterministic numbers
+    const grounding = await loadActiveGrounding(ctx, text(ctx.body.notebookId, 80));
     const answered = await answerSimulationQuestion({
       userId: ctx.user.id,
-      shared: await sharedContextFor(ctx, simulation.imports ?? []),
+      shared: await sharedContextFor(ctx, simulation.imports ?? [], grounding.workspaceDirective),
       spec: simulation.spec,
       params,
       question,
@@ -2503,9 +2775,9 @@ async function preferencesRoute(ctx: Ctx) {
     if (ctx.body.modes && typeof ctx.body.modes === "object") {
       const incoming = ctx.body.modes as Record<string, unknown>;
       const merged: Record<string, string> = { ...(existing?.modes ?? {}) };
-      for (const module of ["absorb", "brainstorm", "forge"] as const) {
-        const value = incoming[module];
-        if (typeof value === "string" && MODES[module].some((mode) => mode.id === value)) merged[module] = value;
+      for (const targetModule of ["absorb", "brainstorm", "forge"] as const) {
+        const value = incoming[targetModule];
+        if (typeof value === "string" && MODES[targetModule].some((mode) => mode.id === value)) merged[targetModule] = value;
       }
       changes.modes = merged;
     }
@@ -2526,7 +2798,7 @@ async function preferencesRoute(ctx: Ctx) {
         socratic: changes.socratic ?? true,
         reducedMotion: changes.reducedMotion ?? false,
         style: changes.style ?? "clear",
-        theme: changes.theme ?? "light",
+        theme: changes.theme ?? "dark",
         customLenses: changes.customLenses ?? [],
         modes: changes.modes ?? {},
         modelRoutes: changes.modelRoutes ?? {},
@@ -2637,10 +2909,833 @@ type AbsorbRow = typeof absorbSessions.$inferSelect;
 type ThinkRow = typeof brainstormSessions.$inferSelect;
 type ForgeRow = typeof forgeProjects.$inferSelect;
 
+/* ---------------------- notebooks, sources, canvas, story -------------------- */
+
+function serializeNotebook(nb: typeof notebooks.$inferSelect) {
+  return {
+    ...nb,
+    instructions: normalizeWorkspaceInstructions(nb.instructions),
+    instructionsHistory: Array.isArray(nb.instructionsHistory) ? nb.instructionsHistory : [],
+    archived: Boolean(nb.archived),
+  };
+}
+
+async function notebooksRoute(ctx: Ctx) {
+  if (ctx.action === "create") {
+    const title = text(ctx.body.title, 180) || "Untitled Workspace";
+    const description = text(ctx.body.description, 1000);
+    const activeModuleRaw = text(ctx.body.activeModule, 20);
+    const activeModule = activeModuleRaw === "brainstorm" || activeModuleRaw === "forge" ? activeModuleRaw : "absorb";
+    const activeProjectId = text(ctx.body.activeProjectId, 80) || null;
+    const instructions = ctx.body.instructions
+      ? normalizeWorkspaceInstructions(ctx.body.instructions)
+      : emptyWorkspaceInstructions();
+    const [created] = await db
+      .insert(notebooks)
+      .values({
+        userId: ctx.user.id,
+        title,
+        description,
+        activeModule,
+        activeProjectId,
+        activeSessionIds: {},
+        instructions,
+        instructionsHistory: [],
+        archived: false,
+      })
+      .returning();
+    await logEvent(ctx.user.id, { type: "notebook", refId: created.id, label: created.title });
+    return { notebook: serializeNotebook(created), sources: [] };
+  }
+
+  if (ctx.action === "update") {
+    const nb = await loadById<typeof notebooks.$inferSelect>(notebooks, ctx.id, ctx.user.id, "Notebook");
+    const changes: Partial<typeof notebooks.$inferInsert> = { updatedAt: new Date() };
+    if (typeof ctx.body.title === "string" && ctx.body.title.trim()) changes.title = ctx.body.title.trim().slice(0, 180);
+    if (typeof ctx.body.description === "string") changes.description = ctx.body.description.slice(0, 1000);
+    if (typeof ctx.body.archived === "boolean") changes.archived = ctx.body.archived;
+    if (ctx.body.activeModule === "absorb" || ctx.body.activeModule === "brainstorm" || ctx.body.activeModule === "forge") {
+      changes.activeModule = ctx.body.activeModule;
+    }
+    if (ctx.body.activeProjectId !== undefined) {
+      const pid = typeof ctx.body.activeProjectId === "string" && ctx.body.activeProjectId.trim() ? ctx.body.activeProjectId.trim() : null;
+      if (pid) await loadById(projects, pid, ctx.user.id, "Project");
+      changes.activeProjectId = pid;
+    }
+    if (ctx.body.activeSessionIds && typeof ctx.body.activeSessionIds === "object") {
+      const incoming = ctx.body.activeSessionIds as Record<string, unknown>;
+      const merged: Record<string, string> = { ...(nb.activeSessionIds ?? {}) };
+      for (const [k, v] of Object.entries(incoming)) {
+        if (typeof v === "string") merged[k.slice(0, 40)] = v.slice(0, 80);
+      }
+      changes.activeSessionIds = merged;
+    }
+    const currentInst = normalizeWorkspaceInstructions(nb.instructions);
+    const currentHist = Array.isArray(nb.instructionsHistory) ? nb.instructionsHistory : [];
+
+    if (typeof ctx.body.restoreVersionId === "string" && ctx.body.restoreVersionId.trim()) {
+      const target = currentHist.find((h) => h.id === ctx.body.restoreVersionId);
+      if (!target) throw new HttpError(404, "Instruction snapshot not found in this workspace.");
+      const withBackup = createInstructionSnapshot(currentInst, currentHist, `Before restoring v${target.version}`);
+      const restored = normalizeWorkspaceInstructions({ ...target.instructions, updatedAt: new Date().toISOString() });
+      changes.instructions = restored;
+      changes.instructionsHistory = withBackup;
+    } else if (ctx.body.instructions && typeof ctx.body.instructions === "object") {
+      const nextInst = normalizeWorkspaceInstructions({
+        ...currentInst,
+        ...(ctx.body.instructions as Record<string, unknown>),
+        updatedAt: new Date().toISOString(),
+      });
+      changes.instructions = nextInst;
+      if (ctx.body.createSnapshot === true) {
+        const snapSummary = text(ctx.body.snapshotSummary, 140);
+        changes.instructionsHistory = createInstructionSnapshot(nextInst, currentHist, snapSummary);
+      }
+    } else if (ctx.body.createSnapshot === true) {
+      const snapSummary = text(ctx.body.snapshotSummary, 140);
+      changes.instructionsHistory = createInstructionSnapshot(currentInst, currentHist, snapSummary);
+    }
+
+    const [updated] = await db
+      .update(notebooks)
+      .set(changes)
+      .where(and(eq(notebooks.id, nb.id), eq(notebooks.userId, ctx.user.id)))
+      .returning();
+    return { notebook: serializeNotebook(updated) };
+  }
+
+  if (ctx.action === "archive" || ctx.action === "restore") {
+    const nb = await loadById<typeof notebooks.$inferSelect>(notebooks, ctx.id, ctx.user.id, "Notebook");
+    const archived = ctx.action === "archive";
+    const [updated] = await db
+      .update(notebooks)
+      .set({ archived, updatedAt: new Date() })
+      .where(and(eq(notebooks.id, nb.id), eq(notebooks.userId, ctx.user.id)))
+      .returning();
+    return { notebook: serializeNotebook(updated) };
+  }
+
+  if (ctx.action === "delete") {
+    const nb = await loadById<typeof notebooks.$inferSelect>(notebooks, ctx.id, ctx.user.id, "Notebook");
+    await db.delete(notebookSources).where(and(eq(notebookSources.notebookId, nb.id), eq(notebookSources.userId, ctx.user.id)));
+    await db.delete(notebooks).where(and(eq(notebooks.id, nb.id), eq(notebooks.userId, ctx.user.id)));
+    return { ok: true };
+  }
+
+  if (ctx.action === "get" || ctx.id) {
+    const nb = await loadById<typeof notebooks.$inferSelect>(notebooks, ctx.id, ctx.user.id, "Notebook");
+    const src = await getNotebookSelectedSources(ctx.user.id, nb.id);
+    return { notebook: serializeNotebook(nb), sources: src };
+  }
+
+  const includeArchived = ctx.query.get("includeArchived") === "1";
+  const allRows = await db.select().from(notebooks).where(eq(notebooks.userId, ctx.user.id)).orderBy(desc(notebooks.updatedAt)).limit(60);
+  const list = includeArchived ? allRows : allRows.filter((n) => !n.archived);
+  const allSources = await db.select().from(notebookSources).where(eq(notebookSources.userId, ctx.user.id));
+  const countMap = new Map<string, { total: number; selected: number }>();
+  for (const s of allSources) {
+    const cur = countMap.get(s.notebookId) ?? { total: 0, selected: 0 };
+    cur.total += 1;
+    if (s.selected && s.extractionStatus === "ready") cur.selected += 1;
+    countMap.set(s.notebookId, cur);
+  }
+  return {
+    notebooks: list.map((n) => ({
+      ...serializeNotebook(n),
+      sourceCount: countMap.get(n.id)?.total ?? 0,
+      selectedSourceCount: countMap.get(n.id)?.selected ?? 0,
+    })),
+  };
+}
+
+async function sourcesRoute(ctx: Ctx) {
+  if (ctx.action === "list-sessions") {
+    const items = await listImportableSessions(ctx.user.id, text(ctx.query.get("q"), 120));
+    return { items };
+  }
+
+  if (ctx.action === "add-text" || ctx.action === "add-note") {
+    const notebookId = text(ctx.body.notebookId, 80);
+    await loadById(notebooks, notebookId, ctx.user.id, "Notebook");
+    const title = text(ctx.body.title, 180) || (ctx.action === "add-note" ? "Untitled Note" : "Pasted Text");
+    const rawContent = typeof ctx.body.content === "string" ? ctx.body.content.trim().slice(0, 120000) : "";
+    if (!rawContent) throw new HttpError(400, "Enter some text or notes before saving.");
+    const folder = text(ctx.body.folder, 80);
+    const labels = asStringArray(ctx.body.labels, 12);
+    const { content, chunks } = chunkText(rawContent);
+    const [source] = await db
+      .insert(notebookSources)
+      .values({
+        userId: ctx.user.id,
+        notebookId,
+        kind: ctx.action === "add-note" ? "note" : "text",
+        displayName: title,
+        sourceRef: "",
+        mimeType: "text/plain",
+        folder,
+        labels,
+        content,
+        chunks,
+        extractionStatus: "ready",
+        processingStatus: "ready",
+        errorMessage: "",
+        selected: true,
+        version: 1,
+        importedRef: null,
+        metadata: { charCount: content.length },
+      })
+      .returning();
+    await db.update(notebooks).set({ updatedAt: new Date() }).where(eq(notebooks.id, notebookId));
+    return { source };
+  }
+
+  if (ctx.action === "add-url") {
+    const notebookId = text(ctx.body.notebookId, 80);
+    await loadById(notebooks, notebookId, ctx.user.id, "Notebook");
+    const rawUrl = text(ctx.body.url, 1500);
+    if (!rawUrl) throw new HttpError(400, "Provide a valid public URL.");
+    const folder = text(ctx.body.folder, 80);
+    const labels = asStringArray(ctx.body.labels, 12);
+
+    try {
+      await validatePublicSourceUrl(rawUrl);
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : "Invalid or blocked URL.");
+    }
+
+    const extracted = await extractFromUrl(rawUrl);
+    const isReady = extracted.extractionStatus === "ready";
+    const [source] = await db
+      .insert(notebookSources)
+      .values({
+        userId: ctx.user.id,
+        notebookId,
+        kind: extracted.kind,
+        displayName: text(ctx.body.title, 180) || extracted.displayName,
+        sourceRef: rawUrl,
+        mimeType: "text/html",
+        folder,
+        labels,
+        content: extracted.content,
+        chunks: extracted.chunks,
+        extractionStatus: extracted.extractionStatus,
+        processingStatus: extracted.extractionStatus,
+        errorMessage: extracted.errorMessage,
+        selected: isReady,
+        version: 1,
+        importedRef: null,
+        metadata: extracted.metadata,
+      })
+      .returning();
+    await db.update(notebooks).set({ updatedAt: new Date() }).where(eq(notebooks.id, notebookId));
+    return { source };
+  }
+
+  if (ctx.action === "import-sessions") {
+    const notebookId = text(ctx.body.notebookId, 80);
+    await loadById(notebooks, notebookId, ctx.user.id, "Notebook");
+    const refs = Array.isArray(ctx.body.refs) ? (ctx.body.refs as { kind?: string; id?: string }[]).slice(0, 8) : [];
+    if (!refs.length) throw new HttpError(400, "Select at least one previous session to import.");
+    const folder = text(ctx.body.folder, 80) || "Session Summaries";
+    const created: (typeof notebookSources.$inferSelect)[] = [];
+
+    for (const ref of refs) {
+      if (!ref?.kind || !ref?.id) continue;
+      if (!["absorb", "brainstorm", "forge", "story", "simulation", "vault"].includes(ref.kind)) continue;
+      const snap = await buildSessionSummarySnapshot(ctx.user.id, ref.kind as "absorb" | "brainstorm" | "forge" | "story" | "simulation" | "vault", ref.id, 1);
+      if (!snap) continue;
+      const [row] = await db
+        .insert(notebookSources)
+        .values({
+          userId: ctx.user.id,
+          notebookId,
+          kind: "session-summary",
+          displayName: snap.displayName,
+          sourceRef: `${ref.kind}:${ref.id}`,
+          mimeType: "text/markdown",
+          folder,
+          labels: [ref.kind, "snapshot"],
+          content: snap.content,
+          chunks: snap.chunks,
+          extractionStatus: "ready",
+          processingStatus: "ready",
+          errorMessage: "",
+          selected: true,
+          version: 1,
+          importedRef: snap.provenance,
+          metadata: { sourceKind: ref.kind, sourceId: ref.id },
+        })
+        .returning();
+      created.push(row);
+    }
+    await db.update(notebooks).set({ updatedAt: new Date() }).where(eq(notebooks.id, notebookId));
+    return { sources: created };
+  }
+
+  if (ctx.action === "refresh-snapshot") {
+    const src = await loadById<typeof notebookSources.$inferSelect>(notebookSources, ctx.id, ctx.user.id, "Source");
+    if (src.kind !== "session-summary" || !src.importedRef) {
+      throw new HttpError(400, "Only imported session summaries support snapshot refresh.");
+    }
+    const nextVersion = (src.version ?? 1) + 1;
+    const snap = await buildSessionSummarySnapshot(ctx.user.id, src.importedRef.kind, src.importedRef.id, nextVersion);
+    if (!snap) throw new HttpError(404, "The original source session no longer exists.");
+    const [updated] = await db
+      .update(notebookSources)
+      .set({
+        displayName: snap.displayName,
+        content: snap.content,
+        chunks: snap.chunks,
+        version: nextVersion,
+        importedRef: snap.provenance,
+        updatedAt: new Date(),
+      })
+      .where(eq(notebookSources.id, src.id))
+      .returning();
+    return { source: updated };
+  }
+
+  if (ctx.action === "toggle-select") {
+    const src = await loadById<typeof notebookSources.$inferSelect>(notebookSources, ctx.id, ctx.user.id, "Source");
+    const nextSelected = typeof ctx.body.selected === "boolean" ? ctx.body.selected : !src.selected;
+    if (nextSelected && src.extractionStatus !== "ready") {
+      throw new HttpError(409, src.errorMessage || "Only ready sources with extracted text can be selected for AI grounding.");
+    }
+    const [updated] = await db
+      .update(notebookSources)
+      .set({ selected: nextSelected, updatedAt: new Date() })
+      .where(eq(notebookSources.id, src.id))
+      .returning();
+    return { source: updated };
+  }
+
+  if (ctx.action === "update") {
+    const src = await loadById<typeof notebookSources.$inferSelect>(notebookSources, ctx.id, ctx.user.id, "Source");
+    const changes: Partial<typeof notebookSources.$inferInsert> = { updatedAt: new Date() };
+    if (typeof ctx.body.displayName === "string" && ctx.body.displayName.trim()) changes.displayName = ctx.body.displayName.trim().slice(0, 180);
+    if (typeof ctx.body.folder === "string") changes.folder = ctx.body.folder.trim().slice(0, 80);
+    if (Array.isArray(ctx.body.labels)) changes.labels = asStringArray(ctx.body.labels, 12);
+    if (typeof ctx.body.content === "string" && (src.kind === "note" || src.kind === "text")) {
+      const { content, chunks } = chunkText(ctx.body.content.slice(0, 120000));
+      changes.content = content;
+      changes.chunks = chunks;
+      changes.extractionStatus = content ? "ready" : "failed";
+      changes.processingStatus = changes.extractionStatus;
+    }
+    const [updated] = await db.update(notebookSources).set(changes).where(eq(notebookSources.id, src.id)).returning();
+    return { source: updated };
+  }
+
+  if (ctx.action === "retry") {
+    const src = await loadById<typeof notebookSources.$inferSelect>(notebookSources, ctx.id, ctx.user.id, "Source");
+    if ((src.kind === "url" || src.kind === "youtube") && src.sourceRef) {
+      const extracted = await extractFromUrl(src.sourceRef);
+      const isReady = extracted.extractionStatus === "ready";
+      const [updated] = await db
+        .update(notebookSources)
+        .set({
+          displayName: extracted.displayName,
+          content: extracted.content,
+          chunks: extracted.chunks,
+          extractionStatus: extracted.extractionStatus,
+          processingStatus: extracted.extractionStatus,
+          errorMessage: extracted.errorMessage,
+          selected: isReady,
+          metadata: extracted.metadata,
+          updatedAt: new Date(),
+        })
+        .where(eq(notebookSources.id, src.id))
+        .returning();
+      return { source: updated };
+    }
+    return { source: src };
+  }
+
+  if (ctx.action === "delete") {
+    const src = await loadById<typeof notebookSources.$inferSelect>(notebookSources, ctx.id, ctx.user.id, "Source");
+    await db.delete(notebookSources).where(eq(notebookSources.id, src.id));
+    return { ok: true };
+  }
+
+  const notebookId = text(ctx.query.get("notebookId"), 80) || text(ctx.body.notebookId, 80);
+  if (!notebookId) throw new HttpError(400, "notebookId is required.");
+  await loadById(notebooks, notebookId, ctx.user.id, "Notebook");
+  const sources = await getNotebookSelectedSources(ctx.user.id, notebookId);
+  return { sources };
+}
+
+async function canvasRoute(ctx: Ctx) {
+  if (ctx.action === "list") {
+    const notebookId = text(ctx.query.get("notebookId"), 80);
+    const rows = notebookId
+      ? await db.select().from(thinkingCanvases).where(and(eq(thinkingCanvases.userId, ctx.user.id), eq(thinkingCanvases.notebookId, notebookId))).orderBy(desc(thinkingCanvases.updatedAt)).limit(20)
+      : await db.select().from(thinkingCanvases).where(eq(thinkingCanvases.userId, ctx.user.id)).orderBy(desc(thinkingCanvases.updatedAt)).limit(20);
+    return { canvases: rows };
+  }
+
+  if (ctx.action === "save") {
+    const canvas = await loadById<typeof thinkingCanvases.$inferSelect>(thinkingCanvases, ctx.id, ctx.user.id, "Thinking Canvas");
+    const nextVersion = (canvas.version ?? 1) + 1;
+    const nodes = Array.isArray(ctx.body.nodes) ? (ctx.body.nodes as CanvasNode[]).slice(0, 150) : canvas.nodes;
+    const edges = Array.isArray(ctx.body.edges) ? (ctx.body.edges as CanvasEdge[]).slice(0, 300) : canvas.edges;
+    const clusters = Array.isArray(ctx.body.clusters) ? (ctx.body.clusters as CanvasCluster[]).slice(0, 40) : canvas.clusters;
+    const viewport = ctx.body.viewport && typeof ctx.body.viewport === "object" ? (ctx.body.viewport as CanvasViewport) : canvas.viewport;
+    const title = typeof ctx.body.title === "string" && ctx.body.title.trim() ? ctx.body.title.trim().slice(0, 180) : canvas.title;
+    const summary = text(ctx.body.summary, 200) || `Saved canvas v${nextVersion}`;
+    const activity: CanvasActivityEntry[] = [
+      ...(canvas.activity ?? []).slice(-29),
+      { id: uid(), actor: "user", summary, createdAt: nowIso() },
+    ];
+    const [updated] = await db
+      .update(thinkingCanvases)
+      .set({ title, nodes, edges, clusters, viewport, version: nextVersion, activity, updatedAt: new Date() })
+      .where(eq(thinkingCanvases.id, canvas.id))
+      .returning();
+    return { canvas: updated };
+  }
+
+  if (ctx.action === "ai-analyze") {
+    const canvas = await loadById<typeof thinkingCanvases.$inferSelect>(thinkingCanvases, ctx.id, ctx.user.id, "Thinking Canvas");
+    const notebookId = text(ctx.body.notebookId, 80) || canvas.notebookId || "";
+    const selectedSources = notebookId ? await getNotebookSelectedSources(ctx.user.id, notebookId) : [];
+    const grounding = notebookId ? await loadActiveGrounding(ctx, notebookId) : null;
+    const prompt = text(ctx.body.prompt, 800);
+    const analysis = await analyzeCanvasWithAi({
+      canvas: { title: canvas.title, nodes: canvas.nodes, edges: canvas.edges },
+      prompt,
+      selectedSources,
+      workspaceDirective: grounding?.workspaceDirective,
+    });
+    const nextVersion = (canvas.version ?? 1) + 1;
+    const activity: CanvasActivityEntry[] = [
+      ...(canvas.activity ?? []).slice(-29),
+      { id: uid(), actor: "ai", summary: analysis.summary.slice(0, 200), createdAt: nowIso() },
+    ];
+    const [updated] = await db
+      .update(thinkingCanvases)
+      .set({
+        nodes: [...canvas.nodes, ...analysis.nodes].slice(0, 180),
+        edges: [...canvas.edges, ...analysis.edges].slice(0, 360),
+        version: nextVersion,
+        activity,
+        updatedAt: new Date(),
+      })
+      .where(eq(thinkingCanvases.id, canvas.id))
+      .returning();
+    await runAgent(ctx.user.id, "thinker", `Co-think canvas: ${canvas.title}`, analysis.summary.slice(0, 220), 0);
+    return { canvas: updated, summary: analysis.summary, proposedCount: analysis.nodes.length };
+  }
+
+  if (ctx.action === "resolve-proposal") {
+    const canvas = await loadById<typeof thinkingCanvases.$inferSelect>(thinkingCanvases, ctx.id, ctx.user.id, "Thinking Canvas");
+    const decision = ctx.body.decision === "approve" ? "approve" : "dismiss";
+    const itemId = text(ctx.body.itemId, 80);
+    const itemType = ctx.body.itemType === "edge" ? "edge" : "node";
+    if (!itemId) throw new HttpError(400, "itemId is required.");
+
+    let nodes = [...canvas.nodes];
+    let edges = [...canvas.edges];
+
+    if (itemType === "node") {
+      if (decision === "approve") {
+        nodes = nodes.map((n) => (n.id === itemId ? { ...n, status: "accepted" } : n));
+        edges = edges.map((e) => (e.fromId === itemId || e.toId === itemId ? { ...e, status: "accepted" } : e));
+      } else {
+        nodes = nodes.filter((n) => n.id !== itemId);
+        edges = edges.filter((e) => e.fromId !== itemId && e.toId !== itemId);
+      }
+    } else {
+      if (decision === "approve") {
+        edges = edges.map((e) => (e.id === itemId ? { ...e, status: "accepted" } : e));
+      } else {
+        edges = edges.filter((e) => e.id !== itemId);
+      }
+    }
+
+    const nextVersion = (canvas.version ?? 1) + 1;
+    const [updated] = await db
+      .update(thinkingCanvases)
+      .set({
+        nodes,
+        edges,
+        version: nextVersion,
+        activity: [
+          ...(canvas.activity ?? []).slice(-29),
+          { id: uid(), actor: "user", summary: `${decision === "approve" ? "Approved" : "Dismissed"} AI proposal`, createdAt: nowIso() },
+        ],
+        updatedAt: new Date(),
+      })
+      .where(eq(thinkingCanvases.id, canvas.id))
+      .returning();
+    return { canvas: updated };
+  }
+
+  // get / auto-create by id, notebookId, or sessionId
+  const canvasId = ctx.id;
+  if (canvasId) {
+    const canvas = await loadById<typeof thinkingCanvases.$inferSelect>(thinkingCanvases, canvasId, ctx.user.id, "Thinking Canvas");
+    return { canvas };
+  }
+  const notebookId = text(ctx.query.get("notebookId"), 80) || text(ctx.body.notebookId, 80) || null;
+  const sessionId = text(ctx.query.get("sessionId"), 80) || text(ctx.body.sessionId, 80) || null;
+  const topic = text(ctx.query.get("title"), 160) || text(ctx.body.title, 160) || "Reasoning Canvas";
+
+  if (sessionId) {
+    const [existing] = await db
+      .select()
+      .from(thinkingCanvases)
+      .where(and(eq(thinkingCanvases.userId, ctx.user.id), eq(thinkingCanvases.sessionId, sessionId)))
+      .limit(1);
+    if (existing) return { canvas: existing };
+  } else if (notebookId) {
+    const [existing] = await db
+      .select()
+      .from(thinkingCanvases)
+      .where(and(eq(thinkingCanvases.userId, ctx.user.id), eq(thinkingCanvases.notebookId, notebookId)))
+      .limit(1);
+    if (existing) return { canvas: existing };
+  }
+
+  const starter = starterCanvasData(topic);
+  const [created] = await db
+    .insert(thinkingCanvases)
+    .values({
+      userId: ctx.user.id,
+      notebookId,
+      sessionId,
+      title: topic,
+      version: 1,
+      nodes: starter.nodes,
+      edges: starter.edges,
+      clusters: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      activity: [{ id: uid(), actor: "system", summary: "Initialized Thinking Canvas", createdAt: nowIso() }],
+    })
+    .returning();
+  return { canvas: created };
+}
+
+async function storyRoute(ctx: Ctx) {
+  if (ctx.action === "list") {
+    const notebookId = text(ctx.query.get("notebookId"), 80);
+    const modFilter = text(ctx.query.get("module"), 20);
+    const rows = await db
+      .select()
+      .from(storySessions)
+      .where(
+        and(
+          eq(storySessions.userId, ctx.user.id),
+          notebookId ? eq(storySessions.notebookId, notebookId) : sql`true`,
+          modFilter ? eq(storySessions.module, modFilter) : sql`true`,
+        ),
+      )
+      .orderBy(desc(storySessions.updatedAt))
+      .limit(30);
+    return { stories: rows.map(sanitizeStoryForClient), genres: STORY_GENRES };
+  }
+
+  if (ctx.action === "create") {
+    const modRaw = text(ctx.body.module, 20);
+    const targetMod = modRaw === "absorb" || modRaw === "forge" ? modRaw : "brainstorm";
+    const genreRaw = text(ctx.body.genre, 40);
+    const genre = (STORY_GENRES.some((g) => g.id === genreRaw) ? genreRaw : "mystery") as StoryGenre;
+    const diffRaw = text(ctx.body.difficulty, 20);
+    const difficulty = diffRaw === "accessible" || diffRaw === "rigorous" ? diffRaw : "standard";
+    const notebookId = text(ctx.body.notebookId, 80) || null;
+    const projectId = text(ctx.body.projectId, 80) || null;
+    const customPrompt = text(ctx.body.customPrompt, 2000);
+    const selectedSources = notebookId ? await getNotebookSelectedSources(ctx.user.id, notebookId) : [];
+    const grounding = notebookId ? await loadActiveGrounding(ctx, notebookId) : null;
+
+    const scenario = await createStoryScenario({
+      module: targetMod,
+      genre,
+      difficulty,
+      customPrompt,
+      selectedSources,
+      workspaceDirective: grounding?.workspaceDirective,
+    });
+    const opening = message("assistant", scenario.openingMessage, { kind: "story-opening" });
+    const [created] = await db
+      .insert(storySessions)
+      .values({
+        userId: ctx.user.id,
+        notebookId,
+        module: targetMod,
+        projectId,
+        genre,
+        difficulty,
+        title: scenario.title,
+        premise: scenario.premise,
+        objective: scenario.objective,
+        status: "active",
+        chapters: scenario.chapters,
+        currentChapter: 0,
+        canonicalTruth: scenario.canonicalTruth,
+        world: scenario.world,
+        state: scenario.state,
+        messages: [opening],
+      })
+      .returning();
+    await logEvent(ctx.user.id, { type: `story:${targetMod}`, refId: created.id, label: created.title });
+    return { story: sanitizeStoryForClient(created) };
+  }
+
+  if (ctx.action === "turn") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const userText = text(ctx.body.text, 4000);
+    if (!userText) throw new HttpError(400, "Enter your action, question, or dialogue.");
+    const actionTypeRaw = text(ctx.body.actionType, 20);
+    const actionType =
+      actionTypeRaw === "choice" || actionTypeRaw === "inspect" || actionTypeRaw === "interview" ? actionTypeRaw : "message";
+    const targetId = text(ctx.body.targetId, 80);
+    const selectedSources = row.notebookId ? await getNotebookSelectedSources(ctx.user.id, row.notebookId) : [];
+    const grounding = row.notebookId ? await loadActiveGrounding(ctx, row.notebookId) : null;
+
+    const turnResult = await advanceStoryTurn({
+      row,
+      userText,
+      actionType,
+      targetId: targetId || undefined,
+      selectedSources,
+      workspaceDirective: grounding?.workspaceDirective,
+    });
+    const userMsg = message("user", userText, { actionType, targetId: targetId || undefined });
+    const assistantMsg = message("assistant", turnResult.reply, { provider: turnResult.provider, fallback: turnResult.fallback });
+
+    const [updated] = await db
+      .update(storySessions)
+      .set({
+        world: turnResult.world,
+        state: turnResult.state,
+        currentChapter: turnResult.currentChapter,
+        chapters: turnResult.chapters,
+        messages: [...row.messages, userMsg, assistantMsg],
+        updatedAt: new Date(),
+      })
+      .where(eq(storySessions.id, row.id))
+      .returning();
+    return { story: sanitizeStoryForClient(updated) };
+  }
+
+  if (ctx.action === "query") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const rawQuery = text(ctx.body.sql, 1200);
+    const res = executeStoryQuery(row.world, row.state, rawQuery);
+    const world = structuredClone(row.world) as StoryWorld;
+    const state = structuredClone(row.state) as StoryState;
+
+    for (const cid of res.newlyDiscoveredClueIds) {
+      if (!state.discoveredClueIds.includes(cid)) state.discoveredClueIds.push(cid);
+      const clue = world.clues.find((c) => c.id === cid);
+      if (clue) clue.discovered = true;
+    }
+
+    if (!res.error) {
+      state.queryHistory = [
+        ...(state.queryHistory ?? []).slice(-19),
+        {
+          id: uid(),
+          sql: rawQuery,
+          rowCount: res.totalMatched,
+          summary: `${res.totalMatched} row(s) returned${res.newlyDiscoveredClueIds.length ? ` · unlocked ${res.newlyDiscoveredClueIds.length} clue(s)` : ""}`,
+          createdAt: nowIso(),
+        },
+      ];
+    }
+
+    const [updated] = await db
+      .update(storySessions)
+      .set({ world, state, updatedAt: new Date() })
+      .where(eq(storySessions.id, row.id))
+      .returning();
+
+    return {
+      story: sanitizeStoryForClient(updated),
+      queryResult: res,
+    };
+  }
+
+  if (ctx.action === "checkpoint") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const mode = ctx.body.mode === "restore" ? "restore" : "save";
+    const state = structuredClone(row.state) as StoryState;
+
+    if (mode === "save") {
+      const label = text(ctx.body.label, 80) || `Checkpoint · Turn ${state.turn}`;
+      state.checkpoints = [
+        ...(state.checkpoints ?? []).slice(-9),
+        {
+          id: uid(),
+          label,
+          turn: state.turn,
+          location: state.currentLocation,
+          discoveredClueIds: [...state.discoveredClueIds],
+          hypotheses: structuredClone(state.hypotheses),
+          createdAt: nowIso(),
+        },
+      ];
+      const [updated] = await db.update(storySessions).set({ state, updatedAt: new Date() }).where(eq(storySessions.id, row.id)).returning();
+      return { story: sanitizeStoryForClient(updated) };
+    }
+
+    const cpId = text(ctx.body.checkpointId, 80);
+    const cp = state.checkpoints.find((c) => c.id === cpId) ?? state.checkpoints.at(-1);
+    if (!cp) throw new HttpError(404, "No saved checkpoint found to rewind to.");
+    state.turn = cp.turn;
+    state.currentLocation = cp.location ?? state.currentLocation;
+    state.discoveredClueIds = [...(cp.discoveredClueIds ?? state.discoveredClueIds)];
+    state.hypotheses = structuredClone(cp.hypotheses ?? state.hypotheses);
+    const world = structuredClone(row.world) as StoryWorld;
+    const discoveredSet = new Set(state.discoveredClueIds);
+    world.clues = world.clues.map((c) => ({ ...c, discovered: discoveredSet.has(c.id) }));
+    const rewindMsg = message("assistant", `Rewound investigation to "${cp.label}" (Turn ${cp.turn}).`, { kind: "checkpoint-restore" });
+    const [updated] = await db
+      .update(storySessions)
+      .set({ world, state, messages: [...row.messages, rewindMsg], updatedAt: new Date() })
+      .where(eq(storySessions.id, row.id))
+      .returning();
+    return { story: sanitizeStoryForClient(updated) };
+  }
+
+  if (ctx.action === "hypothesis") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const state = structuredClone(row.state) as StoryState;
+    const subAction = text(ctx.body.subAction, 20) || "add";
+    if (subAction === "delete") {
+      const hid = text(ctx.body.hypothesisId, 80);
+      state.hypotheses = state.hypotheses.filter((h) => h.id !== hid);
+    } else if (subAction === "pin") {
+      const hid = text(ctx.body.hypothesisId, 80);
+      state.hypotheses = state.hypotheses.map((h) => (h.id === hid ? { ...h, pinned: !h.pinned } : h));
+    } else {
+      const hypText = text(ctx.body.text, 600);
+      if (!hypText) throw new HttpError(400, "Enter your hypothesis text.");
+      const confidence =
+        ctx.body.confidence === "low" || ctx.body.confidence === "high" ? ctx.body.confidence : "medium";
+      const next: StoryHypothesis = {
+        id: uid(),
+        text: hypText,
+        confidence,
+        supportingClueIds: asStringArray(ctx.body.supportingClueIds, 20),
+        pinned: true,
+        createdAt: nowIso(),
+      };
+      state.hypotheses = [...state.hypotheses, next].slice(-20);
+    }
+    const [updated] = await db.update(storySessions).set({ state, updatedAt: new Date() }).where(eq(storySessions.id, row.id)).returning();
+    return { story: sanitizeStoryForClient(updated) };
+  }
+
+  if (ctx.action === "board") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const state = structuredClone(row.state) as StoryState;
+    state.boardNotes = typeof ctx.body.boardNotes === "string" ? ctx.body.boardNotes.slice(0, 6000) : state.boardNotes;
+    const [updated] = await db.update(storySessions).set({ state, updatedAt: new Date() }).where(eq(storySessions.id, row.id)).returning();
+    return { story: sanitizeStoryForClient(updated) };
+  }
+
+  if (ctx.action === "solve") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const accusedOrRootCause = text(ctx.body.accusedOrRootCause, 300);
+    const explanation = text(ctx.body.explanation, 2000);
+    const citedClueIds = asStringArray(ctx.body.citedClueIds, 20);
+    if (!accusedOrRootCause) throw new HttpError(400, "Specify the culprit, root cause, or primary fault.");
+    const verdict = await verifyStorySolution({ row, accusedOrRootCause, explanation, citedClueIds });
+    const state = structuredClone(row.state) as StoryState;
+    state.resolution = {
+      solved: verdict.solved,
+      submittedAnswer: accusedOrRootCause,
+      explanation,
+      feedback: verdict.feedback,
+      score: verdict.score,
+      resolvedAt: nowIso(),
+    };
+    const nextStatus = verdict.solved ? "completed" : row.status;
+    const verdictMsg = message("assistant", verdict.feedback, { kind: "story-verdict", solved: verdict.solved, score: verdict.score });
+    const [updated] = await db
+      .update(storySessions)
+      .set({ status: nextStatus, state, messages: [...row.messages, verdictMsg], updatedAt: new Date() })
+      .where(eq(storySessions.id, row.id))
+      .returning();
+    await recordEvidence(ctx.user.id, {
+      concept: row.title,
+      domain: `story:${row.module}`,
+      kind: "application",
+      correct: verdict.solved,
+      verified: true,
+      score: verdict.score / 100,
+      source: `story:${row.genre}`,
+      note: verdict.feedback.slice(0, 240),
+    });
+    return { story: sanitizeStoryForClient(updated), verdict };
+  }
+
+  if (ctx.action === "replay") {
+    const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+    const world = structuredClone(row.world) as StoryWorld;
+    const firstLoc = world.locations[0]?.id ?? "loc-foyer";
+    const firstClue = world.clues[0]?.id;
+    world.locations = world.locations.map((l, idx) => ({ ...l, inspected: idx === 0 }));
+    world.characters = world.characters.map((c) => ({ ...c, interviewed: false, lastStatement: undefined }));
+    world.clues = world.clues.map((c, idx) => ({ ...c, discovered: idx === 0 }));
+    world.timeline = world.timeline.map((t, idx) => ({ ...t, revealed: idx === 0 }));
+    const resetState: StoryState = {
+      currentLocation: firstLoc,
+      turn: 0,
+      inventory: row.state.inventory.slice(0, 1),
+      discoveredClueIds: firstClue ? [firstClue] : [],
+      inspectedLocations: [firstLoc],
+      interviewedIds: [],
+      revealedTimelineIds: world.timeline[0] ? [world.timeline[0].id] : [],
+      hypotheses: [],
+      choicesMade: [],
+      currentChoices: [
+        ...world.locations.slice(1, 3).map((l) => ({
+          id: `inspect-${l.id.replace("loc-", "")}`,
+          label: `Inspect ${l.name}`,
+          impact: `Searches ${l.name} for evidence.`,
+        })),
+        ...(world.characters[0]
+          ? [{ id: `interview-${world.characters[0].id.replace("char-", "")}`, label: `Interview ${world.characters[0].name}`, impact: `Questions ${world.characters[0].role}.` }]
+          : []),
+      ],
+      checkpoints: [],
+      boardNotes: "",
+      queryHistory: [],
+      resolution: undefined,
+    };
+    const [updated] = await db
+      .update(storySessions)
+      .set({
+        status: "active",
+        currentChapter: 0,
+        world,
+        state: resetState,
+        messages: [message("assistant", `Replay initialized.\n\n${row.premise}`, { kind: "story-replay" })],
+        updatedAt: new Date(),
+      })
+      .where(eq(storySessions.id, row.id))
+      .returning();
+    return { story: sanitizeStoryForClient(updated) };
+  }
+
+  const row = await loadById<typeof storySessions.$inferSelect>(storySessions, ctx.id, ctx.user.id, "Story");
+  return { story: sanitizeStoryForClient(row) };
+}
+
 export async function dispatch(ctx: Ctx): Promise<unknown> {
   switch (ctx.resource) {
     case "dashboard":
       return dashboard(ctx.user.id);
+    case "notebooks":
+      return notebooksRoute(ctx);
+    case "sources":
+      return sourcesRoute(ctx);
+    case "canvas":
+      return canvasRoute(ctx);
+    case "story":
+      return storyRoute(ctx);
     case "absorb":
       if (ctx.action === "create") return absorbCreate(ctx);
       if (ctx.action === "respond") return absorbRespond(ctx);
@@ -2664,9 +3759,12 @@ export async function dispatch(ctx: Ctx): Promise<unknown> {
       if (ctx.action === "create") return forgeCreate(ctx);
       if (ctx.action === "respond") return forgeRespond(ctx);
       if (ctx.action === "restore") return forgeRestore(ctx);
+      if (ctx.action === "save-file") return forgeSaveFile(ctx);
       if (ctx.action === "mode") return forgeSetMode(ctx);
       if (ctx.id) return loadSession(ctx, forgeProjects);
       return db.select().from(forgeProjects).where(eq(forgeProjects.userId, ctx.user.id)).orderBy(desc(forgeProjects.updatedAt)).limit(30);
+    case "forgePersonality":
+      return forgePersonalityRoute(ctx);
     case "review":
       if (ctx.action === "start") return reviewStart(ctx);
       if (ctx.action === "grade") return reviewGrade(ctx);

@@ -40,6 +40,7 @@ export type SharedContext = {
   /** Formatted shared-memory block from sessions the user chose to import. */
   text: string;
   learner?: LearnerBrain;
+  workspaceInstructions?: string;
 };
 
 const MEMORY_DIRECTIVE =
@@ -145,7 +146,13 @@ export async function runSimulationDirector(input: {
 Simple 1-equation curves do NOT need Domain Expert or Visualization Designer. Standard domain systems use Domain Expert. Complex multi-state or visual systems use both Domain Expert and Visualization Designer. Model Architect, Simulation Engineer and Verification Agent are always required.
 ${MEMORY_DIRECTIVE}
 Reply ONLY with JSON: {"complexity":"simple|standard|complex","objective":string,"domain":string,"includeDomainExpert":boolean,"includeVizDesigner":boolean,"rationale":string}`,
-    payload: { request: input.request, heuristic, sharedMemory: input.shared?.text || undefined, learner: input.shared?.learner },
+    payload: {
+      request: input.request,
+      heuristic,
+      sharedMemory: input.shared?.text || undefined,
+      learner: input.shared?.learner,
+      workspaceInstructions: input.shared?.workspaceInstructions || undefined,
+    },
     maxTokens: 500,
   });
 
@@ -230,7 +237,13 @@ export async function runDomainExpert(input: {
 ${MEMORY_DIRECTIVE}
 Reply ONLY with JSON:
 {"domain":string,"principles":string[],"governingRelationships":string[],"constraints":[{"target":string,"nonNegative":boolean,"min":number|null,"max":number|null,"note":string}],"edgeCases":string[],"expectedBehavior":string}`,
-    payload: { request: input.request, plan: input.plan, sharedMemory: input.shared?.text || undefined, learner: input.shared?.learner },
+    payload: {
+      request: input.request,
+      plan: input.plan,
+      sharedMemory: input.shared?.text || undefined,
+      learner: input.shared?.learner,
+      workspaceInstructions: input.shared?.workspaceInstructions || undefined,
+    },
     maxTokens: 900,
   });
 
@@ -337,6 +350,7 @@ Reply ONLY with JSON:
       modificationPrompt: input.modificationPrompt ?? undefined,
       sharedMemory: input.shared?.text || undefined,
       learner: input.shared?.learner,
+      workspaceInstructions: input.shared?.workspaceInstructions || undefined,
     },
     maxTokens: 1900,
   });
@@ -1193,6 +1207,7 @@ CRITICAL: Use ONLY the deterministic numerical metrics and parameter sensitiviti
       question: input.question,
       sharedMemory: input.shared?.text || undefined,
       learner: input.shared?.learner,
+      workspaceInstructions: input.shared?.workspaceInstructions || undefined,
       title: input.spec.title,
       domain: input.spec.domain,
       kind: input.spec.kind,

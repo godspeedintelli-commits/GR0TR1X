@@ -19,10 +19,13 @@ import ModuleWorkspace from "@/components/ModuleWorkspace";
 import ImportPicker from "@/components/ImportPicker";
 import type { MemoryRef } from "@/lib/types";
 import { ChatThread } from "@/components/Chat";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
 import { Badge, Button, Field, Note, Panel, Slider, Toggle } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import ModeSelector, { useModuleMode } from "@/components/ModeSelector";
 import DiscoveryWorkspace from "@/components/DiscoveryWorkspace";
-import { getMode } from "@/lib/modes";
+import { setAgentActivity } from "@/lib/agent-events";
+import { getMode, mayExplain } from "@/lib/modes";
 import { api, relative } from "@/lib/client";
 import type { AbsorbSessionRecord, Controls, SourceDoc } from "@/lib/types";
 
@@ -86,6 +89,13 @@ export default function AbsorbPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const companionAgentId =
+    (active?.mode ?? mode) === "intuitive"
+      ? active?.discovery && mayExplain(active.discovery.stage)
+        ? "tutor"
+        : "mentor"
+      : "tutor";
+
   async function start() {
     if (topic.trim().length < 2) {
       setError("Name a topic, question or skill you want to learn.");
@@ -93,6 +103,7 @@ export default function AbsorbPage() {
     }
     setBusy(true);
     setError("");
+    setAgentActivity(companionAgentId, "working", { label: "planning session" });
     try {
       const sources: SourceDoc[] = material.trim()
         ? [{ id: "src-1", name: materialName.trim() || "Pasted material", kind: "text", excerpt: material.slice(0, 4000) }]
@@ -109,8 +120,10 @@ export default function AbsorbPage() {
       setMaterial("");
       setMaterialName("");
       setImportRefs([]);
+      setAgentActivity(companionAgentId, "success", { label: "ready", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(companionAgentId, "error", { label: "needs attention", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -120,6 +133,7 @@ export default function AbsorbPage() {
     if (!active || !input.trim() || busy) return;
     setBusy(true);
     setError("");
+    setAgentActivity(companionAgentId, "thinking", { label: "evaluating attempt" });
     try {
       const updated = await api<AbsorbSession>("absorb", {
         method: "POST",
@@ -130,8 +144,10 @@ export default function AbsorbPage() {
       setActive(updated);
       setSessions((prev) => prev.map((session) => (session.id === updated.id ? updated : session)));
       setInput("");
+      setAgentActivity(companionAgentId, "success", { label: "responded", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(companionAgentId, "error", { label: "could not respond", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -232,18 +248,19 @@ export default function AbsorbPage() {
                   onChange={(value) => setControls({ ...controls, socratic: value })}
                 />
                 <Field label="Teaching style">
-                  <select
-                    className="gx-select"
+                  <AnimatedSelect
+                    ariaLabel="Teaching style"
                     value={controls.style}
-                    onChange={(event) => setControls({ ...controls, style: event.target.value })}
-                  >
-                    <option value="clear">Clear and direct</option>
-                    <option value="socratic">Socratic</option>
-                    <option value="analogy">Analogy heavy</option>
-                    <option value="rigorous">Rigorous / academic</option>
-                    <option value="practical">Practical and applied</option>
-                    <option value="visual">Visual and intuitive</option>
-                  </select>
+                    onValueChange={(value) => setControls({ ...controls, style: value })}
+                    options={[
+                      { value: "clear", label: "Clear and direct" },
+                      { value: "socratic", label: "Socratic" },
+                      { value: "analogy", label: "Analogy heavy" },
+                      { value: "rigorous", label: "Rigorous / academic" },
+                      { value: "practical", label: "Practical and applied" },
+                      { value: "visual", label: "Visual and intuitive" },
+                    ]}
+                  />
                 </Field>
                 <Note tone="info">These change how the tutor teaches, not just how it phrases answers.</Note>
               </div>
@@ -280,6 +297,16 @@ export default function AbsorbPage() {
         </aside>
 
         <section className="gx-main-col">
+          <AgentCompanion
+            agentId={companionAgentId}
+            subtitle={
+              (active?.mode ?? mode) === "intuitive"
+                ? companionAgentId === "tutor"
+                  ? "Formalization unlocked — connecting your derivations to accepted concepts."
+                  : "Discovery Mentor guides through observation and experiments without spoiling the concept."
+                : "Tutor paces explanations from your background and checks real understanding."
+            }
+          />
           {active ? (
             <>
               <header className="gx-session-head">
@@ -320,6 +347,8 @@ export default function AbsorbPage() {
               <Panel className="gx-chat-panel">
                 <ChatThread
                   messages={active.messages}
+                  thinking={busy}
+                  agentLabel="Tutor"
                   empty={
                     <div className="gx-empty">
                       <BookOpen size={24} />
@@ -332,6 +361,8 @@ export default function AbsorbPage() {
                   <textarea
                     className="gx-textarea"
                     value={input}
+                    onFocus={() => !busy && setAgentActivity("tutor", "listening", { label: "listening" })}
+                    onBlur={() => !busy && setAgentActivity("tutor", "idle")}
                     onChange={(event) => setInput(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !event.shiftKey) {

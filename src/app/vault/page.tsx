@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { Lightbulb, Link2, LoaderCircle, Plus, Search, Trash2 } from "lucide-react";
 import Shell from "@/components/Shell";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Field, Note, Panel } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import { api, relative } from "@/lib/client";
 
 type VaultItem = {
@@ -113,7 +115,7 @@ export default function VaultPage() {
         {error && <div className="gx-error">{error}</div>}
 
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             <Panel title="Library" subtitle={`${items.length} item${items.length === 1 ? "" : "s"}`}>
               {items.length ? (
                 <ul className="gx-vault">
@@ -161,16 +163,17 @@ export default function VaultPage() {
                 </ul>
               </Panel>
             )}
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="Save something">
               <Field label="Kind">
-                <select className="gx-select" value={kind} onChange={(event) => setKind(event.target.value)}>
-                  {KINDS.map((entry) => (
-                    <option key={entry}>{entry}</option>
-                  ))}
-                </select>
+                <AnimatedSelect
+                  ariaLabel="Vault item kind"
+                  value={kind}
+                  onValueChange={setKind}
+                  options={KINDS.map((entry) => ({ value: entry, label: entry }))}
+                />
               </Field>
               <Field label="Title">
                 <input className="gx-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="A useful idea" maxLength={200} />
@@ -193,7 +196,7 @@ export default function VaultPage() {
               </Button>
               <Note tone="info">Saved items are searchable and can be linked to concepts in your learner model.</Note>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

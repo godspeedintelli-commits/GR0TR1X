@@ -1,0 +1,236 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
+import { db, pool } from "../src/db/index";
+import { notebooks, users } from "../src/db/schema";
+import {
+  compileWorkspaceDirective,
+  createInstructionSnapshot,
+  emptyWorkspaceInstructions,
+  normalizeWorkspaceInstructions,
+} from "../src/lib/workspace-instructions";
+import { dispatch } from "../src/lib/api/handlers";
+import { handleDebate } from "../src/lib/api/debate-handlers";
+import type { DebateRecord } from "../src/lib/debate-types";
+import type { NotebookRecord } from "../src/lib/types";
+
+test("workspace instructions normalization, directive compilation, and snapshot history", () => {
+  const raw = {
+    purpose: "Master distributed consensus algorithms",
+    context: "Studying Raft and Paxos for fault-tolerant state replication",
+    goals: "Compare leader election edge cases and split-vote recovery",
+    aiBehavior: "Act like a demanding distributed systems reviewer",
+    responseStyle: "custom",
+    customStyle: "Concise tables followed by formal invariants",
+    rules: "Never skip failure modes.",
+    sourceUsage: "strict_selected",
+    specialInstructions: "Highlight split-brain scenarios.",
+    masterText: "Focus on safety before liveness.",
+  };
+
+  const normalized = normalizeWorkspaceInstructions(raw);
+  assert.equal(normalized.responseStyle, "custom");
+  assert.equal(normalized.sourceUsage, "strict_selected");
+  assert.equal(normalized.customStyle, "Concise tables followed by formal invariants");
+
+  const fallback = normalizeWorkspaceInstructions({
+    responseStyle: "nonexistent_style",
+    sourceUsage: "invalid_policy",
+  });
+  assert.equal(fallback.responseStyle, "analytical");
+  assert.equal(fallback.sourceUsage, "combine_general");
+
+  const directive = compileWorkspaceDirective({
+    workspaceTitle: "Consensus Lab",
+    instructions: normalized,
+  });
+  assert.match(directive, /Workspace: Consensus Lab/);
+  assert.match(directive, /Master distributed consensus algorithms/);
+  assert.match(directive, /Rely Primarily on Selected Sources/);
+  assert.match(directive, /Integrity Guardrail:/);
+
+  const emptyDirective = compileWorkspaceDirective({
+    workspaceTitle: "Blank Workspace",
+    instructions: emptyWorkspaceInstructions(),
+  });
+  assert.equal(emptyDirective, "");
+
+  const h1 = createInstructionSnapshot(normalized, [], "Initial consensus framing");
+  assert.equal(h1.length, 1);
+  assert.equal(h1[0].version, 1);
+  assert.equal(h1[0].summary, "Initial consensus framing");
+});
+
+test("workspace persistence, snapshots, restore, archive filtering, and user isolation", async () => {
+  const createdUserIds: string[] = [];
+  try {
+    const [u1] = await db
+      .insert(users)
+      .values({
+        email: `redesign-owner-${crypto.randomUUID()}@test.invalid`,
+        passwordHash: "not-a-login",
+        displayName: "Workspace Owner",
+        plan: "premium",
+      })
+      .returning();
+    createdUserIds.push(u1.id);
+
+    const [u2] = await db
+      .insert(users)
+      .values({
+        email: `redesign-other-${crypto.randomUUID()}@test.invalid`,
+        passwordHash: "not-a-login",
+        displayName: "Other User",
+        plan: "premium",
+      })
+      .returning();
+    createdUserIds.push(u2.id);
+
+    const callAs = (
+      user: typeof users.$inferSelect,
+      resource: string,
+      action: string,
+      id = "",
+      body: Record<string, unknown> = {},
+      queryStr = "",
+    ) =>
+      dispatch({
+        user,
+        resource,
+        action,
+        id,
+        body,
+        query: new URLSearchParams(queryStr),
+        method: action ? "POST" : "GET",
+      });
+
+    // Create two isolated workspaces for u1
+    const resA = (await callAs(u1, "notebooks", "create", "", {
+      title: "Thermodynamics Study",
+      activeModule: "absorb",
+    })) as { notebook: NotebookRecord };
+    const resB = (await callAs(u1, "notebooks", "create", "", {
+      title: "Rust Compiler Scratchpad",
+      activeModule: "forge",
+    })) as { notebook: NotebookRecord };
+
+    const nbA = resA.notebook;
+    const nbB = resB.notebook;
+    assert.equal(nbA.archived, false);
+    assert.equal(nbB.archived, false);
+
+    // Update instructions on workspace A with snapshot
+    const updatedA1 = (await callAs(u1, "notebooks", "update", nbA.id, {
+      instructions: {
+        purpose: "Derive entropy inequalities from first principles",
+        responseStyle: "socratic",
+        sourceUsage: "separate_explicit",
+        rules: "Always ask for units first.",
+      },
+      createSnapshot: true,
+      snapshotSummary: "Socratic thermodynamics rules",
+    })) as { notebook: NotebookRecord };
+
+    assert.equal(updatedA1.notebook.instructions.purpose, "Derive entropy inequalities from first principles");
+    assert.equal(updatedA1.notebook.instructions.responseStyle, "socratic");
+    assert.equal(updatedA1.notebook.instructionsHistory.length, 1);
+    const snapV1Id = updatedA1.notebook.instructionsHistory[0].id;
+
+    // Workspace B stays completely isolated
+    const fetchedB = (await callAs(u1, "notebooks", "get", nbB.id)) as { notebook: NotebookRecord };
+    assert.equal(fetchedB.notebook.instructions.purpose, "");
+    assert.equal(fetchedB.notebook.instructions.responseStyle, "analytical");
+
+    // Mutate workspace A instructions again, then restore v1
+    const updatedA2 = (await callAs(u1, "notebooks", "update", nbA.id, {
+      instructions: {
+        purpose: "Quick formula lookup only",
+        responseStyle: "concise",
+      },
+    })) as { notebook: NotebookRecord };
+    assert.equal(updatedA2.notebook.instructions.responseStyle, "concise");
+
+    const restoredA = (await callAs(u1, "notebooks", "update", nbA.id, {
+      restoreVersionId: snapV1Id,
+    })) as { notebook: NotebookRecord };
+    assert.equal(restoredA.notebook.instructions.responseStyle, "socratic");
+    assert.equal(restoredA.notebook.instructions.purpose, "Derive entropy inequalities from first principles");
+    assert.equal(restoredA.notebook.instructionsHistory.length, 2);
+
+    // Archive & restore filtering
+    await callAs(u1, "notebooks", "archive", nbB.id);
+    const activeList = (await callAs(u1, "notebooks", "list")) as { notebooks: NotebookRecord[] };
+    assert(activeList.notebooks.some((n) => n.id === nbA.id));
+    assert(!activeList.notebooks.some((n) => n.id === nbB.id));
+
+    const allList = (await callAs(u1, "notebooks", "list", "", {}, "includeArchived=1")) as {
+      notebooks: NotebookRecord[];
+    };
+    const archivedNb = allList.notebooks.find((n) => n.id === nbB.id);
+    assert(archivedNb && archivedNb.archived === true);
+
+    await callAs(u1, "notebooks", "restore", nbB.id);
+    const activeAfterRestore = (await callAs(u1, "notebooks", "list")) as { notebooks: NotebookRecord[] };
+    assert(activeAfterRestore.notebooks.some((n) => n.id === nbB.id && !n.archived));
+
+    // Ownership isolation: u2 cannot view, update, archive, or attach u1's workspace
+    await assert.rejects(callAs(u2, "notebooks", "get", nbA.id), /not found/i);
+    await assert.rejects(
+      callAs(u2, "notebooks", "update", nbA.id, { title: "Hijacked" }),
+      /not found/i,
+    );
+    await assert.rejects(callAs(u2, "notebooks", "archive", nbA.id), /not found/i);
+
+    // Debate integration injects owned workspace instructions into debate context
+    // and never leaks another user's workspace instructions.
+    const debateCreated = (await handleDebate({
+      user: u1,
+      action: "create",
+      id: "",
+      body: {
+        notebookId: nbA.id,
+        module: "brainstorm",
+        topic: "Is adiabatic reversible expansion always isentropic?",
+        execution: "preview",
+        participants: [
+          { agentId: "thinker", role: "Theorist", perspective: "Ground claims in state functions." },
+          { agentId: "challenger", role: "Skeptic", perspective: "Test boundary conditions." },
+        ],
+      },
+      query: new URLSearchParams(),
+      method: "POST",
+    })) as { debate: DebateRecord };
+    assert.match(debateCreated.debate.context, /\[Workspace Instructions\]/);
+    assert.match(debateCreated.debate.context, /Derive entropy inequalities from first principles/);
+
+    const crossDebate = (await handleDebate({
+      user: u2,
+      action: "create",
+      id: "",
+      body: {
+        notebookId: nbA.id,
+        module: "brainstorm",
+        topic: "Cross-tenant isolation check",
+        execution: "preview",
+        participants: [
+          { agentId: "thinker", role: "Advocate", perspective: "Focus on reasoning carefully." },
+          { agentId: "challenger", role: "Skeptic", perspective: "Focus on edge cases carefully." },
+        ],
+      },
+      query: new URLSearchParams(),
+      method: "POST",
+    })) as { debate: DebateRecord };
+    assert(!crossDebate.debate.context.includes("Derive entropy inequalities"));
+
+    const [persistedNb] = await db.select().from(notebooks).where(eq(notebooks.id, nbA.id));
+    assert.equal(persistedNb.id, nbA.id);
+  } finally {
+    for (const id of createdUserIds) {
+      await db.delete(users).where(eq(users.id, id));
+    }
+  }
+});
+
+after(async () => {
+  if (pool) await pool.end();
+});

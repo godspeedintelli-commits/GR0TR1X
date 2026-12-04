@@ -1,0 +1,1489 @@
+# GR0TR1X — PRODUCT RECOVERY, SOURCE-FIRST WORKSPACE REDESIGN, FEATURE RESTORATION & COMPLETE INTERACTION SYSTEM
+
+You are working on the EXISTING gr0tr1x codebase.
+
+Your responsibility is to recover the product's intended functionality, redesign its complete UI, restore removed features, and deliver a cohesive, polished and production-oriented experience.
+
+This is NOT a request to replace gr0tr1x with a new application.
+
+The previous implementation removed existing modes and features, changed the visual identity badly, and failed to implement several requested interactive components. This must not happen again.
+
+I want the application to become a powerful source-first AI workspace inspired by Gemini Notebook/NotebookLM, while retaining and improving the original gr0tr1x capabilities.
+
+Think of the ambition as:
+
+**NotebookLM's source-first workflow + an interactive thinking environment + an adaptive learning system + a real creation workspace + an expressive multi-agent platform.**
+
+You have creative freedom in how the product is organized and implemented, but you do NOT have permission to remove existing capabilities.
+
+==================================================
+PART 1 — ABSOLUTE FEATURE PRESERVATION
+==================================================
+
+Before doing anything, investigate the actual codebase.
+
+The previous implementation removed features. Therefore, this time, feature preservation is the first engineering requirement.
+
+Inspect:
+
+- Every existing route and page.
+- Every component and module.
+- All mode selectors and their settings.
+- All existing interactive features.
+- Story Mode and its implementation, if present.
+- The Brainstorm Thinking Canvas.
+- Debate functionality and debate rounds.
+- Simulation Studio.
+- Agent orchestration and agent configurations.
+- Project creation and project-specific instructions.
+- Session history and session summaries.
+- Provider settings and model routing.
+- File uploads and existing data contracts.
+- Existing APIs, database schema and integrations.
+- Existing animation and component libraries.
+
+Create a complete feature inventory before changing the UI.
+
+Create a feature preservation checklist, preferably in a file such as `FEATURE_PRESERVATION.md`.
+
+For each feature, record:
+
+1. Feature name.
+2. Where it currently exists.
+3. Its current implementation.
+4. Whether it is working, incomplete or missing.
+5. Its data dependencies.
+6. How it must appear in the redesigned interface.
+7. How it will be tested after the redesign.
+
+### Rules
+
+- Do not delete existing features to simplify the interface.
+- Do not remove existing modes.
+- Do not replace real functionality with static demonstrations.
+- Do not remove working routes, APIs, database tables or components without a verified necessity.
+- Do not destroy or reset existing user data.
+- Do not overwrite project-specific instructions or settings.
+- Do not silently replace actual agent execution with simulated status indicators.
+- Do not create visual controls that have no functional behavior.
+- Do not leave features hidden without an accessible way to use them.
+- Do not introduce a new architecture that abandons existing working functionality.
+
+A feature may move to a better location in the redesigned UI, but its functionality must remain available.
+
+If a feature is genuinely missing from the current codebase, reconstruct it using the existing contracts, history, related components and project requirements. Mark anything that cannot be recovered honestly instead of pretending it works.
+
+Before implementation, create a recovery plan. Then implement the plan. Do not stop after writing documentation.
+
+==================================================
+PART 2 — THE NEW PRODUCT DIRECTION: SOURCE-FIRST WORKSPACE
+==================================================
+
+I want gr0tr1x to open into a clean, blank workspace.
+
+Study Gemini Notebook / NotebookLM as an interaction reference:
+
+https://notebooklm.google.com/
+
+Official source documentation:
+https://support.google.com/gemininotebook/answer/16215270
+
+The goal is NOT to copy its appearance exactly.
+
+I want to take the source-first workflow and extend it with gr0tr1x's learning, reasoning, creation, stories and agents.
+
+### Opening experience
+
+When a user opens gr0tr1x, they should enter a clean new-workspace experience.
+
+Do not show a cluttered dashboard full of unrelated cards.
+
+Do not force the user into Absorb, Brainstorm or Forge before they have decided what they want to do.
+
+The initial screen should offer two clear paths:
+
+**OPTION A — ADD SOURCES**
+
+The user can upload or import material into the workspace.
+
+**OPTION B — START BLANK**
+
+The user begins with an empty workspace and can work with AI immediately without uploading anything.
+
+Also provide a way to resume recent notebooks and previous sessions without making them dominate the initial experience.
+
+Suggested welcome copy:
+
+"What are we working on today?"
+
+"Bring your sources, explore an idea, or start from a blank workspace."
+
+### Source-first workspace layout
+
+Design a refined workspace with three primary areas.
+
+**LEFT: SOURCE PANEL**
+
+Contains:
+
+- Add sources.
+- Uploaded files.
+- Imported notes.
+- Previous session summaries.
+- Web sources.
+- Source folders or labels.
+- Source selection and deselection.
+- Source status and processing indicators.
+- Source removal and organization.
+- Source preview.
+
+**CENTER: WORKSPACE**
+
+This is the primary working surface.
+
+Depending on what the user selects, it can display:
+
+- AI conversation.
+- Learning session.
+- Thinking Canvas.
+- Story Mode.
+- Interactive simulation.
+- Debate.
+- Forge editor and preview.
+- Generated reports or artifacts.
+
+**RIGHT: CONTEXT / OUTPUT PANEL**
+
+Use context-aware panels for:
+
+- Active source references.
+- Source excerpts.
+- Agent activity.
+- Generated outputs.
+- Notebook insights.
+- Selected tools.
+- Relevant workspace information.
+
+Do not force every panel to remain open. Let users collapse, resize and reopen panels.
+
+Use responsive layouts and preserve workspace context while switching between capabilities.
+
+### Source import options
+
+Build a real source ingestion system.
+
+Support formats where the existing backend and available libraries permit:
+
+- PDF.
+- DOCX.
+- PPTX.
+- TXT.
+- Markdown.
+- CSV.
+- Images.
+- Audio files and transcripts.
+- Pasted text.
+- User-created notes.
+- Public web URLs.
+- Public YouTube video transcripts.
+- Existing gr0tr1x session summaries.
+
+Consider Google Drive and other external sources only where an actual authenticated integration exists. Do not create fake integrations.
+
+A file upload must actually upload and be processed. A URL must actually be extracted or return an honest unsupported-source message.
+
+Never represent an unprocessed file as successfully indexed.
+
+Each source should have:
+
+- Unique ID.
+- Display name.
+- File or source type.
+- Source location/reference.
+- Imported content or secure storage reference.
+- Extraction status.
+- Processing status.
+- Added date.
+- Version information.
+- User-defined labels.
+- Selected/unselected status.
+- Source-specific metadata.
+- Relevant extracted content and citation locations.
+
+Support loading, success, failure, unsupported-format and retry states.
+
+Keep original source files separate from generated notes and summaries.
+
+### Source selection and AI grounding
+
+This is crucial.
+
+Allow the user to select exactly which sources the AI can use for a particular task.
+
+The AI must respect the active selection.
+
+It must not secretly use every uploaded source.
+
+For source-grounded responses:
+
+- Include citations to relevant sources.
+- Where available, show page numbers, headings, timestamps or excerpt locations.
+- Clicking a citation should open the relevant source position.
+- Clearly distinguish supported statements from general model knowledge.
+- Say when an answer cannot be found in the selected sources.
+- Do not fabricate source citations.
+
+Users must be able to exclude sources and continue the session without them.
+
+### ADD PREVIOUS SESSION SUMMARIES AS SOURCES
+
+This is a particularly important gr0tr1x feature.
+
+Users should be able to select previous gr0tr1x sessions and add their summaries as sources to the active workspace.
+
+Example:
+
+1. Open Add Sources.
+2. Select "Previous Sessions".
+3. See a searchable list of completed and saved sessions.
+4. Preview their summaries.
+5. Select one or multiple sessions.
+6. Import them as sources.
+
+A session summary source should preserve:
+
+- Original session reference.
+- Session title.
+- Summary text.
+- Main concepts.
+- Important findings.
+- Decisions.
+- Questions.
+- Conclusions.
+- Relevant generated artifacts.
+- Source references, if available.
+- Summary version and creation date.
+
+The imported summary should become a selectable source, not a live uncontrolled link to the entire conversation history.
+
+Do not automatically expose all previous private conversations to a new workspace. The user must explicitly select the session summaries they want to import.
+
+Allow the source to be refreshed or replaced when the underlying summary changes, while preserving a clear history of the imported version.
+
+### Start blank
+
+A blank workspace must be fully useful.
+
+The user should be able to:
+
+- Ask questions.
+- Explore an idea.
+- Create structured notes.
+- Start learning.
+- Open Brainstorm.
+- Open Forge.
+- Create a story.
+- Generate a simulation.
+- Save the session.
+- Turn a useful session summary into a future source.
+
+Uploading sources should enhance the workspace, not be mandatory.
+
+==================================================
+PART 3 — PRESERVE THE THREE CORE MODULES
+==================================================
+
+There must still be exactly three primary modules:
+
+1. ABSORB — Learn.
+2. BRAINSTORM — Think.
+3. FORGE — Build.
+
+The new Notebook workspace is the primary working environment, NOT a replacement for these modules.
+
+Do not delete or rename the modules.
+
+Provide a clear and persistent module selector inside the workspace.
+
+Switching modules must preserve:
+
+- Current notebook.
+- Selected sources.
+- Session context.
+- Project context.
+- Relevant generated artifacts.
+- Saved mode preferences.
+
+A notebook should be able to move through all three modules without losing its context.
+
+Example:
+
+A user uploads a biology PDF.
+
+They can:
+
+- Learn the topic in Absorb.
+- Map its mechanisms and derive hypotheses in Brainstorm.
+- Build an interactive biology simulation or learning tool in Forge.
+
+All three should be able to reference the same selected sources, subject to user permission and context settings.
+
+==================================================
+PART 4 — RESTORE ALL MODULE MODES
+==================================================
+
+The previous implementation removed modes. Restore them.
+
+### ABSORB MODES
+
+Restore and preserve:
+
+**Guided Learning**
+
+Structured adaptive tutoring, explanations, examples, application quizzes and feedback.
+
+**Learn Intuitively**
+
+The learner discovers ideas from fundamentals.
+
+The AI helps the user observe, predict, experiment, identify patterns and derive concepts instead of simply giving the answer.
+
+### BRAINSTORM MODES
+
+Restore and preserve all existing modes, including:
+
+- Collaborate.
+- From Scratch.
+- Socratic Sparring.
+- Strategic Planning.
+- Research.
+
+From Scratch must guide the learner towards independent reasoning. Ask questions, provide graduated hints, challenge assumptions and correct incorrect reasoning without immediately handing over a complete answer.
+
+### FORGE MODES
+
+Restore and preserve:
+
+**Learning Mode**
+
+AI teaches and guides the user through building.
+
+**Builder Mode**
+
+AI actively helps create the actual project.
+
+Do not replace either mode with a generic chat experience.
+
+### Mode persistence
+
+Mode selection must be saved and restored correctly.
+
+It must not reset when changing modules or reopening a notebook.
+
+Use the existing preference architecture where possible.
+
+==================================================
+PART 5 — RESTORE STORY MODE IN ALL THREE MODULES
+==================================================
+
+Story Mode is a major feature, not an optional decorative card.
+
+It must exist within Absorb, Brainstorm and Forge.
+
+It must NOT become a fourth primary module.
+
+The user should be able to enter Story Mode, choose a genre and provide a custom story prompt.
+
+Suggested genres:
+
+- Mystery / Detective.
+- Crime.
+- Thriller.
+- Horror / Survival.
+- Science Fiction.
+- Fantasy.
+- Adventure.
+- Historical.
+- Heist / Espionage.
+- Political / Strategic.
+- Exploration / Discovery.
+- Educational / Scientific.
+- Custom.
+
+Allow custom prompts, genre combinations and difficulty preferences.
+
+Use the following as a gameplay inspiration:
+
+SQL Murder Mystery:
+https://mystery.knightlab.com/
+
+Official repository:
+https://github.com/NUKnightLab/sql-mysteries
+
+Do not copy its story, database or assets. Learn from its investigation mechanics.
+
+### Story Mode core engine
+
+Every story must have a persistent world state.
+
+Maintain:
+
+- World definition.
+- Character definitions.
+- Canonical truth.
+- Hidden information.
+- Character knowledge.
+- Events and timelines.
+- Objectives.
+- Choices.
+- Consequences.
+- Evidence.
+- Inventory or resources when relevant.
+- Relationships.
+- Chapters.
+- Checkpoints.
+- Current story state.
+- Ending and replay state.
+
+The mystery's true solution must be defined and fixed before the player investigates. The AI must not change the culprit or key facts halfway through.
+
+Characters must not magically know information they have not discovered.
+
+Choices must change actual state and consequences. Avoid fake branching where every choice leads to the same outcome.
+
+Support save, resume and replay.
+
+### Story Mode in ABSORB
+
+The user learns through the story.
+
+Examples:
+
+- Understand biology by investigating a biological mystery.
+- Learn physics by solving a problem in a fictional research facility.
+- Learn programming by completing missions.
+- Learn history by investigating a historical event.
+
+Teach concepts through decisions, problems, predictions, challenges and experiments.
+
+The story must genuinely improve understanding, not merely place educational text inside a fictional dialogue.
+
+### Story Mode in BRAINSTORM
+
+This is the investigation and reasoning experience.
+
+Support:
+
+- Interactive mysteries.
+- Conflicting testimony.
+- Hidden evidence.
+- Ethical dilemmas.
+- Political negotiations.
+- Strategic situations.
+- Survival decisions.
+- Competing hypotheses.
+- Unreliable witnesses.
+- Investigation boards.
+
+The user should be able to reason, question, compare explanations and make decisions.
+
+Do not reveal the solution prematurely.
+
+### Story Mode in FORGE
+
+The story becomes a real technical mission.
+
+Examples:
+
+- Debug a malfunctioning spacecraft.
+- Investigate a cyber incident using logs.
+- Build a security system.
+- Create software to solve an investigation.
+- Repair an automated facility.
+
+The user must work with actual code, files, project previews, tools and test results.
+
+Do not fake code execution or present fictional technical output as genuine execution.
+
+### Mystery and investigation system
+
+Include when relevant:
+
+- Initial briefing.
+- Suspects and witnesses.
+- Timeline.
+- Locations.
+- Evidence collection.
+- Document inspection.
+- Search and filtering.
+- Query interfaces.
+- Relationships between clues.
+- Investigation board.
+- Hypotheses.
+- Red herrings.
+- Multi-stage reveals.
+- Final evidence-backed conclusion.
+
+Reward curiosity, reasoning and investigation rather than guessing.
+
+==================================================
+PART 6 — RESTORE THE BRAINSTORM THINKING CANVAS
+==================================================
+
+The Thinking Canvas is one of gr0tr1x's core features.
+
+It was removed or lost in the previous implementation. Restore it fully.
+
+Do not substitute it with a static diagram or a simple chat window.
+
+Create a genuinely interactive thinking environment.
+
+### Canvas functionality
+
+Users must be able to:
+
+- Add nodes.
+- Edit nodes.
+- Delete nodes.
+- Drag and rearrange nodes.
+- Connect nodes.
+- Add labels to connections.
+- Zoom and pan.
+- Create groups.
+- Add evidence.
+- Add assumptions.
+- Record hypotheses.
+- Record questions.
+- Add counterarguments.
+- Compare alternatives.
+- Create decision nodes.
+- Add conclusions.
+- Save the canvas.
+- Reopen previous canvases.
+- Export or share when supported.
+
+### Node categories
+
+Examples:
+
+- Main idea.
+- Question.
+- Hypothesis.
+- Fact.
+- Evidence.
+- Assumption.
+- Argument.
+- Counterargument.
+- Alternative.
+- Decision.
+- Conclusion.
+- Open problem.
+
+### AI interaction with the canvas
+
+The AI should act as an intelligent thinking partner.
+
+It can:
+
+- Suggest missing connections.
+- Identify assumptions.
+- Ask critical questions.
+- Identify logical gaps.
+- Suggest alternative explanations.
+- Highlight unsupported claims.
+- Help organize messy thoughts.
+- Suggest evidence to investigate.
+- Challenge the user's conclusions.
+
+But it must NEVER silently overwrite or remove user-created thinking.
+
+AI suggestions should be visually distinguishable from user content.
+
+The user must approve proposed changes before they are applied.
+
+### Canvas persistence
+
+Autosave all meaningful changes.
+
+Store:
+
+- Nodes.
+- Connections.
+- Node positions.
+- Groups.
+- Labels.
+- Evidence references.
+- User and AI ownership.
+- Canvas version.
+- Activity history.
+
+The canvas must survive refreshes, navigation and notebook reopening.
+
+It must work with active notebook sources and allow users to attach evidence to the appropriate nodes.
+
+==================================================
+PART 7 — RESTORE DEBATE AND MULTI-AGENT COLLABORATION
+==================================================
+
+Debate must remain available in Absorb, Brainstorm and Forge.
+
+Do not remove debate rounds or reduce the feature to a single generated answer.
+
+Support actual participants with different roles, personalities, knowledge and instructions.
+
+Debate stages should include:
+
+1. Opening arguments.
+2. Rebuttals.
+3. Cross-examination.
+4. Evidence review.
+5. Revised positions.
+6. Closing arguments.
+7. Independent judgment.
+
+Show each round clearly.
+
+Users should be able to follow the discussion, pause, intervene, challenge an agent and resume saved debates.
+
+Support prebuilt AI agents and eligible user-created agents according to the existing entitlement architecture.
+
+Keep actual participant outputs and execution state. Do not fabricate a debate transcript.
+
+==================================================
+PART 8 — RESTORE SIMULATION STUDIO
+==================================================
+
+Simulation Studio must remain a supporting capability inside the three modules, NOT a fourth main module.
+
+Users should be able to describe a system or phenomenon and generate a customized interactive simulation.
+
+Do not restrict every simulation to the same hardcoded template.
+
+Include:
+
+- Dynamically generated variables.
+- Interactive sliders and controls.
+- Play, pause, step and reset.
+- Initial conditions.
+- Animated visualizations.
+- Live numerical outputs.
+- Graphs.
+- Comparisons.
+- What-if experiments.
+- Prediction challenges.
+- Experiment history.
+- Causal explanations.
+- Save and reopen.
+
+Numerical outputs must be computed by a deterministic model or validated execution engine rather than guessed by the language model.
+
+Maintain model assumptions, units, equations, parameters and verification status.
+
+Persist the complete generated simulation specification and experiment history.
+
+==================================================
+PART 9 — PROJECTS, AGENTS, SETTINGS AND HISTORY MUST SURVIVE
+==================================================
+
+The redesign must retain all existing core infrastructure.
+
+### Projects
+
+Each project must maintain its own context and configuration.
+
+Preserve:
+
+- Project name.
+- Purpose and goals.
+- Master instructions.
+- AI personality.
+- Personality traits.
+- Style.
+- Restrictions.
+- Project files.
+- Knowledge.
+- Agents.
+- Skills.
+- Tools.
+- Model preferences.
+- Project history.
+
+Project setup should collect project-specific instructions and personality during project creation or within its workspace, not force them into global settings.
+
+Projects must remain usable across Absorb, Brainstorm and Forge.
+
+### Agents
+
+Preserve the existing agents, agent definitions, roles, model preferences, tools, permissions and orchestration.
+
+Do not rebuild agents as static character cards.
+
+Agent execution must remain connected to real backend events.
+
+### Providers and models
+
+Preserve existing provider configuration and custom endpoints.
+
+Do not remove or overwrite existing provider credentials.
+
+Maintain user-selected versus app-managed routing, where available.
+
+Keep provider keys secure and server-side.
+
+### History
+
+Preserve all existing sessions, lessons, projects, summaries and artifacts.
+
+Ensure notebook workspaces can be saved and reopened.
+
+Do not destroy existing session data during migration.
+
+==================================================
+PART 10 — COMPLETE DARK UI REDESIGN
+==================================================
+
+I am unhappy with the current colors and visual design.
+
+Redesign the complete application.
+
+I want a premium, modern, near-black interface.
+
+The default appearance should be:
+
+- Deep charcoal / obsidian background.
+- Layered dark surfaces.
+- Carefully selected border colors.
+- High-contrast off-white typography.
+- Muted gray secondary text.
+- Restrained teal or cool accent color.
+- Very limited secondary accent use.
+- Sophisticated typography.
+- Excellent spacing.
+- Clear visual hierarchy.
+- Refined component shapes.
+- Purposeful lighting and depth.
+
+Suggested starting design tokens:
+
+- Main background: #090B0F
+- Secondary background: #0E1117
+- Elevated panels: #141922
+- Raised surfaces: #1A202A
+- Main text: #F3F5F7
+- Secondary text: #A0A8B3
+- Muted text: #737D89
+- Borders: #252D38
+- Primary accent: restrained teal / cool cyan
+- Secondary accent: muted violet or warm amber, only where useful
+
+You may tune the exact values after inspecting the application.
+
+Do not introduce random bright colors.
+
+### Strict design restrictions
+
+- No random purple-blue gradients.
+- No excessive glassmorphism.
+- No glowing borders everywhere.
+- No neon overload.
+- No generic AI orb backgrounds.
+- No overcrowded dashboards.
+- No dozens of unrelated cards.
+- No inconsistent component radii.
+- No different visual identities across the three modules.
+- No cheap-looking background animations.
+- No generic AI-generated dashboard styling.
+
+The black design should be elegant and readable, not just a collection of black rectangles.
+
+Create a unified design system shared by all pages, modules, settings, notebook workspaces, dialogs, tools, outputs and agent interfaces.
+
+If a light theme already exists, preserve it as an optional theme. The redesigned dark theme should be the primary default.
+
+==================================================
+PART 11 — EXACT UI AND ANIMATION REFERENCES
+==================================================
+
+The following links must be inspected.
+
+They are references for actual component behavior and implementation, not permission to paste every demo into gr0tr1x.
+
+Use good judgement, adapt them to the application and preserve a single design language.
+
+### A. FOUNDATION
+
+shadcn/ui:
+https://ui.shadcn.com/docs/components
+
+Radix UI:
+https://www.radix-ui.com/primitives/docs/components
+
+Chakra UI:
+https://chakra-ui.com/docs/components/concepts/overview
+
+MUI:
+https://mui.com/material-ui/all-components/
+
+Aceternity full component library:
+https://ui.aceternity.com/components
+
+Aceternity explore:
+https://ui.aceternity.com/explore
+
+Use shadcn/ui and Radix as the likely primary foundation if compatible with the existing codebase.
+
+Aceternity should provide selected visual components.
+
+Chakra and MUI are comparison references, not instructions to mix multiple complete UI frameworks.
+
+### B. ACETERNITY COMPONENTS
+
+Sidebar:
+https://ui.aceternity.com/components/sidebar
+
+Animated Tabs:
+https://ui.aceternity.com/components/tabs
+
+Animated Modal:
+https://ui.aceternity.com/components/animated-modal
+
+Multi Step Loader:
+https://ui.aceternity.com/components/multi-step-loader
+
+Additional components and visual references:
+https://ui.aceternity.com/explore
+
+Consider the sidebar for workspace navigation, animated tabs for module/mode selection, animated modals for contextual actions, and multi-step loaders for genuinely multi-stage operations.
+
+### C. REACT BITS — MAIN COMPONENT GALLERY
+
+Official gallery:
+https://reactbits.dev/
+
+All components:
+https://reactbits.dev/get-started/index
+
+Animations:
+https://reactbits.dev/c/animations
+
+Backgrounds:
+https://reactbits.dev/c/backgrounds
+
+Micro-interactions:
+https://reactbits.dev/c/micro
+
+Text animations:
+https://reactbits.dev/c/text-animations
+
+Study these references and use the relevant components.
+
+#### Cursor and pointer animations
+
+Swarm Cursor:
+https://reactbits.dev/animations/swarm-cursor
+
+Ripple Distortion:
+https://reactbits.dev/animations/ripple-distortion
+
+Elastic Mesh:
+https://reactbits.dev/animations/elastic-mesh
+
+Pixel Swap:
+https://reactbits.dev/animations/pixel-swap
+
+Cursor Grid:
+https://reactbits.dev/animations/cursor-grid
+
+Glare Hover:
+https://reactbits.dev/animations/glare-hover
+
+Target Cursor:
+https://reactbits.dev/animations/target-cursor
+
+Magnet:
+https://reactbits.dev/animations/magnet
+
+Sticker Peel:
+https://reactbits.dev/animations/sticker-peel
+
+Cubes:
+https://reactbits.dev/animations/cubes
+
+Image Trail:
+https://reactbits.dev/animations/image-trail
+
+Ribbons:
+https://reactbits.dev/animations/ribbons
+
+Splash Cursor:
+https://reactbits.dev/animations/splash-cursor
+
+#### Interactive card components
+
+Tilted Card:
+https://reactbits.dev/components/tilted-card
+
+Spotlight Card:
+https://reactbits.dev/components/spotlight-card
+
+#### Text animations
+
+Text Pressure:
+https://reactbits.dev/text-animations/text-pressure
+
+Variable Proximity:
+https://reactbits.dev/text-animations/variable-proximity
+
+Blur Text:
+https://reactbits.dev/text-animations/blur-text
+
+#### Content and agent micro-interactions
+
+Animated Content:
+https://reactbits.dev/animations/animated-content
+
+Prompt Bar:
+https://reactbits.dev/micro/prompt-bar
+
+Status Mark:
+https://reactbits.dev/micro/status-mark
+
+Call Chip:
+https://reactbits.dev/micro/call-chip
+
+Lattice Loader:
+https://reactbits.dev/micro/lattice-loader
+
+Voice Pill:
+https://reactbits.dev/micro/voice-pill
+
+Sling Button:
+https://reactbits.dev/micro/sling-button
+
+Important corrections:
+
+- Use Magnet as the magnetic pointer effect; do not rely on the older Magnet Lines reference.
+- Use Cursor Grid as the current grid-based cursor interaction reference; do not rely on the older Dot Grid reference.
+- Ballpit was an earlier visual reference, not a verified current component in the React Bits free catalog. Do not invent a component import or package for it. Build a custom equivalent only if there is a genuine product use case.
+
+Do not blindly install every component.
+
+Inspect their real demos, implementation and dependencies first.
+
+Select the most useful combination for the actual product.
+
+In particular, I want Swarm Cursor and other pointer-reactive effects to be genuinely present in the completed experience, not merely mentioned in documentation.
+
+### D. MOTION SYSTEM
+
+Motion for React:
+https://motion.dev/docs/react
+
+AnimatePresence:
+https://motion.dev/docs/react-animate-presence
+
+Motion layout animations:
+https://motion.dev/docs/react-layout-animations
+
+GSAP:
+https://gsap.com/
+
+GSAP Timeline:
+https://gsap.com/docs/v3/GSAP/Timeline/
+
+Use Motion for normal UI animation and layout transitions.
+
+Use GSAP for complex sequences, multi-agent choreography and coordinated animations.
+
+Do not allow animation engines to compete over the same elements and properties.
+
+### E. REAL 3D AGENT SYSTEM
+
+Three.js:
+https://threejs.org/
+
+Three.js Animation Mixer:
+https://threejs.org/docs/pages/AnimationMixer.html
+
+React Three Fiber:
+https://r3f.docs.pmnd.rs/
+
+React Three Fiber animation tutorial:
+https://r3f.docs.pmnd.rs/tutorials/basic-animations
+
+Drei useAnimations:
+https://drei.docs.pmnd.rs/abstractions/use-animations
+
+Use these as appropriate for real 3D characters, skeletal animations, expressions, animation blending and agent environments.
+
+==================================================
+PART 12 — CURSOR-REACTIVE INTERACTION THROUGHOUT THE APP
+==================================================
+
+I specifically want the richer cursor-reactive React Bits style.
+
+Do not simply add a few standard CSS hover transitions.
+
+Create an interaction system that makes selected surfaces respond to pointer movement.
+
+Examples:
+
+- Swarm particles following the cursor.
+- Particles flowing around hovered buttons.
+- Cards tilting toward pointer position.
+- Soft spotlights tracking the pointer.
+- Magnetic buttons.
+- Click ripples.
+- Pixel-based reveals.
+- Cursor-reactive grids.
+- Responsive text deformation.
+- Interactive decorative 3D elements.
+- Spring-like drag interactions.
+- Natural transitions between hover, active and idle states.
+
+Use the effects where appropriate:
+
+**Workspace entry:** a restrained interactive cursor effect, carefully limited so it doesn't distract from source uploads and work.
+
+**Notebook cards and outputs:** subtle tilt, spotlight or edge response.
+
+**Agent cards:** interactive tilt, attention response and character movement.
+
+**Agent Universe:** richer interactive cursor and 3D environment behavior.
+
+**Important action buttons:** restrained magnetic interaction and responsive press feedback.
+
+**Learning and story experiences:** selected interactive effects that enhance exploration.
+
+Do not apply expensive effects to every component. Make them meaningful and keep them away from code editors, input fields and other sensitive interaction surfaces.
+
+Use a coherent interaction system and prevent cursor effects from competing with each other.
+
+==================================================
+PART 13 — REBUILD THE 3D AGENT EXPERIENCE
+==================================================
+
+Agents must look and behave like actual animated characters.
+
+Use an original character design system:
+
+- Expressive rounded characters.
+- Matte clay body material.
+- Satin-vinyl eyes.
+- Individual accessories.
+- Different silhouettes.
+- Distinct personality and visual language.
+- Attractive proportions.
+- Natural expressions and gestures.
+
+Do not create generic metallic robots or glowing spheres.
+
+### Required character behaviors
+
+Idle:
+- Breathing.
+- Blinking.
+- Looking around.
+- Small natural movement.
+
+Pointer detection:
+- Notice the cursor.
+- Eye tracking.
+- Head tracking.
+- Natural orientation changes.
+
+Hover:
+- Smile.
+- Wave.
+- Head tilt.
+- Personality-based reaction.
+
+Click:
+- Respond.
+- Show a meaningful gesture.
+- Open agent details.
+
+Drag:
+- Natural movement.
+- Spring-based settling.
+- Respect workspace rules.
+
+Listening:
+- Focused expression.
+- Attentive posture.
+- Appropriate gesture.
+
+Thinking:
+- Thoughtful expression.
+- Eye direction changes.
+- Head movement and posture changes.
+
+Working:
+- Role-specific activity.
+- Interaction with tools or objects where suitable.
+
+Communication:
+- Look at another character.
+- Gesture and react.
+- Face the other agent.
+
+Handoff:
+- Move towards the receiving agent or perform a meaningful handoff gesture.
+
+Success:
+- Celebrate with a role-appropriate personality animation.
+
+Error:
+- Concerned expression.
+- Acknowledge the problem.
+- Return to recovery or retry state.
+
+Sleep:
+- Comfortable resting behavior.
+
+### Agent-to-agent behavior
+
+Agents should genuinely interact visually.
+
+They can:
+
+- Notice each other.
+- Approach each other.
+- Face each other.
+- Exchange gestures.
+- Pass work.
+- Collaborate around an object or workspace.
+- React to other agents' events.
+- Return to appropriate locations.
+
+All of these animations must follow actual orchestration and execution events.
+
+Do not animate an agent as actively working when it is idle.
+
+### Agent Universe
+
+Maintain the existing Agent Universe concept.
+
+Create an engaging shared 3D environment with:
+
+- Dedicated agent positions.
+- Individual personalities.
+- Role-specific activities.
+- Group interactions.
+- Coordinated choreography.
+- Interactive characters.
+- Meaningful entrances and exits.
+
+Use full 3D stages where appropriate and compact animated agent representations inside the normal workspaces.
+
+Do not load or animate unnecessary high-cost environments when the user is working in a different area.
+
+==================================================
+PART 14 — HOW THE SOURCE-FIRST WORKSPACE CONNECTS TO EACH MODULE
+==================================================
+
+The source panel, selected sources, notebook and workspace context must connect to actual functionality.
+
+### Absorb
+
+The user should be able to say:
+
+"Teach me the topic in these PDFs."
+
+The AI should use the selected sources to create an organized learning experience.
+
+The user can choose Guided Learning, Learn Intuitively or Story Mode.
+
+Quizzes and explanations should reference the source when appropriate.
+
+Provide meaningful source-grounded application questions, not just memory recall.
+
+### Brainstorm
+
+The user can say:
+
+"Help me understand the arguments across these documents."
+
+The AI should be able to:
+
+- Extract relevant information.
+- Organize arguments.
+- Identify assumptions.
+- Create evidence nodes.
+- Populate a Thinking Canvas with proposed content.
+- Ask questions.
+- Compare conflicting information.
+- Run debates using selected agents.
+- Start a Story Mode investigation.
+
+AI-created canvas content must remain distinguishable from user-created content and require approval before overwriting anything.
+
+### Forge
+
+The user can say:
+
+"Build an interactive project based on these sources."
+
+The AI should use the selected material to plan and develop the real project.
+
+Preserve:
+
+- Editor.
+- Actual project files.
+- Terminal or execution environment where available.
+- Tests.
+- Debugging.
+- Running project preview.
+- Responsive preview.
+- Agent collaboration.
+- Technical debate.
+
+The user must see a real working preview, not a screenshot pretending to be an execution.
+
+==================================================
+PART 15 — DATA MODEL AND CONTEXT ISOLATION
+==================================================
+
+Inspect the current data contracts before adding or modifying anything.
+
+Use the existing project architecture where possible.
+
+The redesign will require clear relationships between:
+
+- User.
+- Notebook / Workspace.
+- Source.
+- Source selection.
+- Session.
+- Session summary.
+- Project.
+- Module.
+- Mode.
+- Story state.
+- Thinking Canvas.
+- Debate session and rounds.
+- Simulation.
+- Agent definition.
+- Agent execution.
+- Generated artifact.
+
+Each notebook must have its own persistent state.
+
+Each source must belong to an appropriate workspace scope.
+
+Each generated output should record relevant source references.
+
+Switching notebooks must fully switch active context.
+
+Do not leak source content or project memory between notebooks.
+
+Keep global preferences separate from project memory and notebook memory.
+
+Use server-side authorization for all data access.
+
+Preserve database compatibility and existing user data.
+
+Use safe, versioned migrations instead of destructive schema changes.
+
+==================================================
+PART 16 — IMPLEMENTATION ORDER
+==================================================
+
+This task is large. Work systematically.
+
+Do not attempt to solve it by changing colors and adding components in one massive unstructured edit.
+
+### PHASE 0 — FORENSIC AUDIT
+
+- Inspect the complete codebase.
+- List existing features.
+- Identify everything that was removed.
+- Identify broken functionality.
+- Inspect database and APIs.
+- Inspect installed packages.
+- Record all current routes.
+- Identify existing data models.
+- Create a feature preservation checklist.
+- Create a recovery plan.
+
+Do not skip this stage.
+
+### PHASE 1 — RESTORE FUNCTIONALITY
+
+Restore the missing or broken features first:
+
+- Absorb modes.
+- Brainstorm modes.
+- Forge modes.
+- Story Mode.
+- Thinking Canvas.
+- Debate and rounds.
+- Simulation Studio.
+- Existing agents and orchestration.
+- Project context.
+- Session history.
+- Settings and provider integrations.
+
+Do not silently replace incomplete features with mockups.
+
+### PHASE 2 — SOURCE-FIRST WORKSPACE
+
+Implement the blank-workspace starting experience.
+
+Build:
+
+- New workspace.
+- Start blank.
+- Add sources.
+- Source processing.
+- Source library.
+- Source selection.
+- Source preview.
+- Session-summary source import.
+- Source-grounded responses and citations.
+- Workspace persistence.
+
+Connect it to the existing three modules.
+
+### PHASE 3 — DESIGN SYSTEM
+
+Redesign the UI using the near-black visual direction.
+
+Create shared tokens and consistent components.
+
+Redesign navigation, workspace, module interfaces, menus, dialogs, outputs, settings and responsive behavior.
+
+### PHASE 4 — INTERACTION SYSTEM
+
+Inspect and select suitable React Bits components.
+
+Implement the chosen cursor interactions, card effects, transitions and micro-interactions.
+
+The required selected effects must exist in the working product.
+
+Pay special attention to Swarm Cursor and its actual behavior.
+
+### PHASE 5 — AGENT ANIMATIONS
+
+Implement the real 3D character system.
+
+Create reusable animation states.
+
+Connect them to actual agent events.
+
+Implement character interaction and choreography.
+
+### PHASE 6 — MODULE INTEGRATION
+
+Verify that source-first workflows work through Absorb, Brainstorm and Forge.
+
+Integrate Story Mode, Thinking Canvas, debate, simulations and saved artifacts into the new workspace.
+
+### PHASE 7 — VALIDATION
+
+Test the complete product.
+
+Check:
+
+- All existing routes.
+- All three modules.
+- Every module mode.
+- Story Mode in all three modules.
+- Thinking Canvas functionality.
+- Debate rounds.
+- Simulations.
+- Agent execution.
+- Agent animation state changes.
+- Workspace creation and reopening.
+- Adding and removing sources.
+- Source selection.
+- Session summaries as sources.
+- Starting blank.
+- Switching modules without losing context.
+- Project context.
+- Provider configuration.
+- File and source processing.
+- Citations.
+- Responsive layout.
+- Performance.
+- Build errors.
+- Runtime errors.
+
+Perform regression testing after the UI redesign.
+
+==================================================
+PART 17 — QUALITY CONTROL AND FINAL DELIVERY
+==================================================
+
+A visually attractive but functionally incomplete application is a failed result.
+
+A functionally complete application with the previous poor interface is also not the requested result.
+
+Both matter.
+
+Before declaring completion:
+
+1. Compare the original feature inventory with the final implementation.
+2. Verify every feature is accessible.
+3. Verify that data was not destroyed.
+4. Verify that Story Mode remains available in all three modules.
+5. Verify the Thinking Canvas is genuinely interactive.
+6. Verify the source-first workflow works.
+7. Verify previous session summaries can actually be imported as sources.
+8. Verify React Bits components and cursor effects actually work.
+9. Verify agent animation states respond to real events.
+10. Verify the entire design uses the same visual language.
+11. Run the available automated tests and production build.
+12. Fix the issues discovered.
+
+Produce a final implementation report containing:
+
+- What features were restored.
+- What features were preserved.
+- What UI was redesigned.
+- Which references were integrated.
+- Which animations were implemented.
+- How agent behavior works.
+- Which source types actually work.
+- Which tests were executed.
+- Any genuine limitations that remain.
+
+Do not claim that a feature works unless it has been verified.
+
+==================================================
+FINAL PRODUCT VISION
+==================================================
+
+gr0tr1x should open like a powerful, clean, source-first notebook.
+
+The user can bring documents, notes, research, videos, previous session summaries and other sources—or begin with absolutely nothing.
+
+They can then choose what they want to do:
+
+**ABSORB:** Understand and learn.
+
+**BRAINSTORM:** Think, investigate, reason and collaborate.
+
+**FORGE:** Build real things.
+
+Story Mode makes these experiences narrative and interactive.
+
+The Thinking Canvas makes reasoning visible.
+
+Debate makes ideas challenge each other.
+
+Simulation Studio makes complex systems explorable.
+
+The agents make collaboration feel alive.
+
+The source system gives every notebook a meaningful knowledge foundation.
+
+The interface should look premium, dark, refined, coherent and highly interactive, with actual cursor-reactive effects and expressive 3D characters.
+
+The most important instruction:
+
+**REDESIGN THE PRODUCT WITHOUT DESTROYING THE PRODUCT.**
+
+Preserve every existing capability, restore every removed capability identified in the audit, and make the new source-first workspace the foundation that connects everything together.
+
+Do not settle for a pretty prototype. Deliver the actual working gr0tr1x application.

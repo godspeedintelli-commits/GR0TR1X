@@ -1,7 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { motion } from "motion/react";
+import { Switch as RadixSwitch } from "radix-ui";
 import { LoaderCircle } from "lucide-react";
+import { MagneticWrap } from "@/components/reactbits";
+import { MOTION_EASE, MOTION_SPRING, useReducedMotion } from "@/lib/motion";
 
 export function Panel({
   title,
@@ -40,6 +44,7 @@ export function Button({
   type = "button",
   title,
   className = "",
+  magnetic = false,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -48,18 +53,31 @@ export function Button({
   type?: "button" | "submit";
   title?: string;
   className?: string;
+  magnetic?: boolean;
 }) {
-  return (
-    <button
+  const reduced = useReducedMotion();
+  const btn = (
+    <motion.button
       type={type}
       title={title}
       disabled={disabled}
       onClick={onClick}
+      whileTap={reduced || disabled ? undefined : { scale: 0.98 }}
+      transition={{ duration: 0.12 }}
       className={`gx-btn gx-btn-${variant} ${className}`}
     >
       {children}
-    </button>
+    </motion.button>
   );
+
+  if (magnetic || variant === "primary") {
+    return (
+      <MagneticWrap disabled={disabled} className={className.includes("gx-btn-block") ? "w-full" : ""}>
+        {btn}
+      </MagneticWrap>
+    );
+  }
+  return btn;
 }
 
 export function Field({
@@ -101,7 +119,7 @@ export function Slider({
     <div className="gx-slider">
       <div className="gx-slider-top">
         <span>{label}</span>
-        <b>{format ? format(value) : value}</b>
+        <b className="tabular-nums">{format ? format(value) : value}</b>
       </div>
       <input
         type="range"
@@ -127,22 +145,29 @@ export function Toggle({
   checked: boolean;
   onChange: (value: boolean) => void;
 }) {
+  const reduced = useReducedMotion();
+
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
+    <RadixSwitch.Root
+      checked={checked}
+      onCheckedChange={onChange}
+      aria-label={label}
       className={`gx-toggle ${checked ? "on" : ""}`}
-      onClick={() => onChange(!checked)}
     >
       <span className="gx-toggle-track">
-        <span className="gx-toggle-thumb" />
+        <RadixSwitch.Thumb asChild>
+          <motion.span
+            layout
+            transition={reduced ? { duration: 0 } : MOTION_SPRING.snappy}
+            className="gx-toggle-thumb"
+          />
+        </RadixSwitch.Thumb>
       </span>
       <span className="gx-toggle-text">
         <b>{label}</b>
         {description && <small>{description}</small>}
       </span>
-    </button>
+    </RadixSwitch.Root>
   );
 }
 
@@ -157,21 +182,32 @@ export function EmptyState({
   body: string;
   action?: ReactNode;
 }) {
+  const reduced = useReducedMotion();
   return (
-    <div className="gx-empty">
+    <motion.div
+      initial={reduced ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: MOTION_EASE.editorial }}
+      className="gx-empty"
+    >
       <div className="gx-empty-icon">{icon}</div>
       <h3>{title}</h3>
       <p>{body}</p>
       {action}
-    </div>
+    </motion.div>
   );
 }
 
 export function Meter({ value, label }: { value: number; label?: string }) {
   const pct = Math.max(0, Math.min(1, value));
+  const reduced = useReducedMotion();
   return (
     <div className="gx-meter" title={label}>
-      <span style={{ width: `${pct * 100}%` }} />
+      <motion.span
+        initial={reduced ? false : { width: 0 }}
+        animate={{ width: `${pct * 100}%` }}
+        transition={reduced ? { duration: 0 } : { duration: 0.55, ease: MOTION_EASE.editorial }}
+      />
     </div>
   );
 }

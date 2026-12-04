@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { ClipboardCheck, Gauge, LoaderCircle, Lock, Plus, ShieldAlert } from "lucide-react";
 import Shell from "@/components/Shell";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Field, Note, Panel } from "@/components/ui";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 import type { AssessmentItem, AssessmentReport, AssessmentResult } from "@/lib/types";
 
@@ -48,6 +51,7 @@ export default function AssessPage() {
     }
     setBusy(true);
     setError("");
+    setAgentActivity("examiner", "working");
     try {
       const assessment = await api<Assessment>("assess", {
         method: "POST",
@@ -58,7 +62,10 @@ export default function AssessPage() {
       setActive(assessment);
       setAnswers({});
       setSubject("");
+      setAgentActivity("examiner", "listening");
     } catch (err) {
+      setAgentActivity("examiner", "error");
+      window.setTimeout(() => setAgentActivity("examiner", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -69,6 +76,7 @@ export default function AssessPage() {
     if (!active) return;
     setBusy(true);
     setError("");
+    setAgentActivity("examiner", "working");
     try {
       const updated = await api<Assessment>("assess", {
         method: "POST",
@@ -80,7 +88,11 @@ export default function AssessPage() {
       });
       setActive(updated);
       setAssessments((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setAgentActivity("examiner", "success");
+      window.setTimeout(() => setAgentActivity("examiner", "idle"), 1800);
     } catch (err) {
+      setAgentActivity("examiner", "error");
+      window.setTimeout(() => setAgentActivity("examiner", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -104,8 +116,15 @@ export default function AssessPage() {
 
         {error && <div className="gx-error">{error}</div>}
 
+        <AgentCompanion
+          agentId="examiner"
+          subtitle="Examiner creates independent checks and grades proof separately from assisted study."
+          stateOverride={busy ? "working" : undefined}
+          className="mb-4"
+        />
+
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             {active ? (
               <Panel
                 title={active.title}
@@ -120,7 +139,7 @@ export default function AssessPage() {
                 )}
 
                 {active.report ? (
-                  <div className="gx-report">
+                  <AnimatedContent className="gx-report">
                     <div className="gx-report-score">
                       <div>
                         <b>{active.score === null ? "—" : Math.round(active.score * 100)}</b>
@@ -176,7 +195,7 @@ export default function AssessPage() {
                     <Button variant="ghost" onClick={() => setActive(null)}>
                       Back to assessments
                     </Button>
-                  </div>
+                  </AnimatedContent>
                 ) : (
                   <>
                     <ol className="gx-items">
@@ -259,9 +278,9 @@ export default function AssessPage() {
                 <EmptyState icon={<Gauge size={22} />} title="No assessments yet" body="Create one to see what you can do without help." />
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="How results are used">
               <ul className="gx-bullets">
                 <li>Independent attempts count as evidence of ability.</li>
@@ -270,7 +289,7 @@ export default function AssessPage() {
                 <li>Confidence is recorded separately from correctness.</li>
               </ul>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

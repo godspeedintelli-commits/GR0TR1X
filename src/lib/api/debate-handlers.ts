@@ -1,12 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { agentRuns, debates, events } from "@/db/schema";
+import { agentRuns, debates, events, notebooks } from "@/db/schema";
 import { AgentAccessError, canUsePersonalAgents, listRegisteredAgents, providerConfigured, resolveRegisteredAgent, type AgentUser } from "@/lib/agent-runtime";
 import { freshRounds, generateDebateTurn, nextTurn, roundTurnCount, turnCursor } from "@/lib/debate-engine";
 import { DEBATE_STAGES, type DebateParticipant, type DebateRecord } from "@/lib/debate-types";
 import { isPremiumTestMode } from "@/lib/premium";
 import { loadImportedSources, MemoryError, parseRefs } from "@/lib/shared-memory";
+import { compileWorkspaceDirective } from "@/lib/workspace-instructions";
 
 export class DebateError extends Error {
   constructor(public status: number, message: string) { super(message); this.name = "DebateError"; }
@@ -46,6 +47,7 @@ async function createDebate({ user, body }: Input) {
     execution: z.enum(["live", "preview"]).default("live"),
     participants: z.array(z.object({ agentId: z.string().min(1).max(100), role: z.string().trim().min(3).max(100), perspective: z.string().trim().min(8).max(700) })).min(2).max(4),
     importRefs: z.unknown().optional(),
+    notebookId: z.string().max(80).optional(),
   }), body);
   const unique = new Set(parsed.participants.map((entry) => entry.agentId));
   if (unique.size !== parsed.participants.length) throw new DebateError(400, "Each debate seat must use a different registered agent.");
@@ -57,8 +59,31 @@ async function createDebate({ user, body }: Input) {
   }
   const judge = await resolveRegisteredAgent(user, "judge");
   const imports = await loadImportedSources(user.id, parseRefs(parsed.importRefs));
+
+  let workspaceDirective = "";
+  if (parsed.notebookId?.trim()) {
+    const [nb] = await db
+      .select()
+      .from(notebooks)
+      .where(and(eq(notebooks.id, parsed.notebookId.trim()), eq(notebooks.userId, user.id)))
+      .limit(1);
+    if (nb) {
+      workspaceDirective = compileWorkspaceDirective({
+        workspaceTitle: nb.title,
+        instructions: nb.instructions,
+      });
+    }
+  }
+  const combinedContext = [
+    parsed.context,
+    workspaceDirective ? `[Workspace Instructions]\n${workspaceDirective}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 12000);
+
   const [created] = await db.insert(debates).values({
-    userId: user.id, module: parsed.module, topic: parsed.topic, context: parsed.context,
+    userId: user.id, module: parsed.module, topic: parsed.topic, context: combinedContext,
     execution: parsed.execution, participants, judge, imports, rounds: freshRounds(), archive: [],
   }).returning();
   await db.insert(events).values({ userId: user.id, type: "debate", refId: created.id, label: created.topic.slice(0, 200) });
@@ -190,9 +215,9 @@ export async function handleDebate(input: Input): Promise<unknown> {
     }
     if (input.action) throw new DebateError(400, "Unknown debate action.");
     if (input.id) return { debate: asRecord(await own(input.user.id, input.id)) };
-    const module = input.query.get("module");
-    if (module && !moduleSchema.safeParse(module).success) throw new DebateError(400, "Unknown module.");
-    const rows = await db.select().from(debates).where(module ? and(eq(debates.userId, input.user.id), eq(debates.module, module)) : eq(debates.userId, input.user.id)).orderBy(desc(debates.updatedAt)).limit(80);
+    const targetModule = input.query.get("module");
+    if (targetModule && !moduleSchema.safeParse(targetModule).success) throw new DebateError(400, "Unknown module.");
+    const rows = await db.select().from(debates).where(targetModule ? and(eq(debates.userId, input.user.id), eq(debates.module, targetModule)) : eq(debates.userId, input.user.id)).orderBy(desc(debates.updatedAt)).limit(80);
     return { debates: rows.map(asRecord) };
   } catch (error) {
     if (error instanceof AgentAccessError || error instanceof MemoryError) throw new DebateError(error.status, error.message);

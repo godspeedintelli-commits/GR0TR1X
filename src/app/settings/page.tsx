@@ -9,7 +9,9 @@ import {
 import Shell from "@/components/Shell";
 import ProviderManager from "@/components/ProviderManager";
 import ModelPreferences from "@/components/ModelPreferences";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, Field, Note, Panel, Slider, Toggle } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import { api, download, formatDate, signOut } from "@/lib/client";
 import type { Controls } from "@/lib/types";
 import { useAppearance } from "@/lib/theme";
@@ -151,7 +153,7 @@ export default function SettingsPage() {
             })}
           </nav>
 
-          <div className="st-body">
+          <AnimatedContent className="st-body" delay={0.04}>
             {error && <div className="gx-error" role="alert">{error}</div>}
             {providers && providers.security.storage === "ephemeral" && <Note tone="warn"><ShieldCheck size={15}/> {providers.security.warning}</Note>}
 
@@ -218,10 +220,19 @@ export default function SettingsPage() {
                   <Slider label="Examples per idea" min={0} max={6} value={prefs?.examples ?? 2} onChange={(value) => void savePrefs({ examples: value })}/>
                   <Slider label="Practice intensity" min={0} max={5} value={prefs?.practice ?? 3} onChange={(value) => void savePrefs({ practice: value })}/>
                   <Field label="Teaching style">
-                    <select className="gx-select" value={prefs?.style ?? "clear"} onChange={(event) => void savePrefs({ style: event.target.value })}>
-                      <option value="clear">Clear and direct</option><option value="socratic">Socratic</option><option value="analogy">Analogy heavy</option>
-                      <option value="rigorous">Rigorous / academic</option><option value="practical">Practical and applied</option><option value="visual">Visual and intuitive</option>
-                    </select>
+                    <AnimatedSelect
+                      ariaLabel="Teaching style"
+                      value={prefs?.style ?? "clear"}
+                      onValueChange={(value) => void savePrefs({ style: value })}
+                      options={[
+                        { value: "clear", label: "Clear and direct" },
+                        { value: "socratic", label: "Socratic" },
+                        { value: "analogy", label: "Analogy heavy" },
+                        { value: "rigorous", label: "Rigorous / academic" },
+                        { value: "practical", label: "Practical and applied" },
+                        { value: "visual", label: "Visual and intuitive" },
+                      ]}
+                    />
                   </Field>
                 </div>
                 <div className="st-toggles">
@@ -280,7 +291,7 @@ export default function SettingsPage() {
                 <Note tone="warn">Deletion removes sessions, projects, debates, providers and memory permanently. There is no recovery.</Note>
               </Panel>
             </section>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

@@ -21,9 +21,9 @@ function readStored(key: string): string | null {
 }
 
 export function currentTheme(): ThemeMode {
-  if (typeof document === "undefined") return "light";
+  if (typeof document === "undefined") return "dark";
   const value = document.documentElement.dataset.theme;
-  return isTheme(value) ? value : "light";
+  return isTheme(value) ? value : "dark";
 }
 
 export function currentMotion(): MotionMode {
@@ -85,7 +85,7 @@ async function persist(theme: ThemeMode, motion: MotionMode) {
  * surface changes the appearance, so Settings and the top bar can never drift.
  */
 export function useAppearance() {
-  const [theme, setThemeState] = useState<ThemeMode>("light");
+  const [theme, setThemeState] = useState<ThemeMode>("dark");
   const [motion, setMotionState] = useState<MotionMode>("full");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(appearanceError);
@@ -164,4 +164,4 @@ export function useAppearance() {
   return { theme, motion, ready, error, clearError, setTheme, setMotion, toggleTheme, toggleMotion, adoptFromAccount };
 }
 
-export const NO_FLASH_SCRIPT = `(function(){try{var t=localStorage.getItem('gr0tr1x_theme');var m=localStorage.getItem('gr0tr1x_motion');var r=document.documentElement;if(t==='dark'||t==='light'){r.dataset.theme=t;r.style.colorScheme=t;}if(m==='full'||m==='reduced'){r.dataset.motion=m;}}catch(e){}})();`;
+export const NO_FLASH_SCRIPT = `(function(){try{var t=localStorage.getItem('gr0tr1x_theme')||'dark';var m=localStorage.getItem('gr0tr1x_motion')||'full';var r=document.documentElement;if(t==='dark'||t==='light'){r.dataset.theme=t;r.style.colorScheme=t;}if(m==='full'||m==='reduced'){r.dataset.motion=m;}}catch(e){}})();`;

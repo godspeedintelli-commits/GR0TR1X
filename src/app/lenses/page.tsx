@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, LoaderCircle, Plus, Telescope } from "lucide-react";
 import Shell from "@/components/Shell";
+import { AnimatedContent, SpotlightTiltCard } from "@/components/reactbits";
 import { Badge, Button, Field, Note, Panel } from "@/components/ui";
 import { api } from "@/lib/client";
 import { LENSES, type Lens } from "@/lib/lenses";
@@ -106,43 +107,47 @@ export default function LensesPage() {
 
         {error && <div className="gx-error">{error}</div>}
 
-        <div className="gx-lens-grid">
-          {all.map((lens) => (
-            <article key={lens.id} className={`gx-lens ${current === lens.id ? "active" : ""}`} style={{ ["--lens" as string]: lens.accent }}>
-              <header>
-                <b>{lens.name}</b>
-                {current === lens.id && <Badge tone="good">active</Badge>}
-              </header>
-              <p>{lens.blurb}</p>
-              {lens.focus.length > 0 && (
-                <ul className="gx-lens-focus">
-                  {lens.focus.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              )}
-              {lens.assignments.length > 0 && (
-                <div className="gx-lens-assign">
-                  <small>Typical assignment</small>
-                  <p>{lens.assignments[0]}</p>
-                </div>
-              )}
-              <Button
-                variant={current === lens.id ? "ghost" : "primary"}
-                onClick={() => void choose(lens.id)}
-                disabled={busy || current === lens.id}
-              >
-                {current === lens.id ? (
-                  <>
-                    <Check size={14} /> In use
-                  </>
-                ) : (
-                  "Use this lens"
-                )}
-              </Button>
-            </article>
-          ))}
-        </div>
+        <AnimatedContent delay={0.04}>
+          <div className="gx-lens-grid">
+            {all.map((lens) => (
+              <SpotlightTiltCard key={lens.id} className="rounded-xl" maxTilt={2.5} accentColor={`${lens.accent}24`}>
+                <article className={`gx-lens h-full ${current === lens.id ? "active" : ""}`} style={{ ["--lens" as string]: lens.accent }}>
+                  <header>
+                    <b>{lens.name}</b>
+                    {current === lens.id && <Badge tone="good">active</Badge>}
+                  </header>
+                  <p>{lens.blurb}</p>
+                  {lens.focus.length > 0 && (
+                    <ul className="gx-lens-focus">
+                      {lens.focus.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {lens.assignments.length > 0 && (
+                    <div className="gx-lens-assign">
+                      <small>Typical assignment</small>
+                      <p>{lens.assignments[0]}</p>
+                    </div>
+                  )}
+                  <Button
+                    variant={current === lens.id ? "ghost" : "primary"}
+                    onClick={() => void choose(lens.id)}
+                    disabled={busy || current === lens.id}
+                  >
+                    {current === lens.id ? (
+                      <>
+                        <Check size={14} /> In use
+                      </>
+                    ) : (
+                      "Use this lens"
+                    )}
+                  </Button>
+                </article>
+              </SpotlightTiltCard>
+            ))}
+          </div>
+        </AnimatedContent>
 
         <Panel title="Create your own lens" subtitle="For a role, a hobby, or a specific project">
           <div className="gx-columns">

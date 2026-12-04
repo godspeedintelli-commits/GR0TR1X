@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Activity, GitCommitHorizontal, Pause, Play, RotateCcw, Sliders, TrendingUp } from "lucide-react";
+import { AnimatedTabs } from "@/components/primitives";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import { Badge } from "@/components/ui";
 import type { ParameterSensitivity } from "@/lib/gen-sim";
 import type { SimSpec, SimVizConfig, SimVizView } from "@/lib/types";
@@ -118,23 +120,27 @@ export default function SimVisuals({
   return (
     <div className="gx-viz-shell">
       <div className="gx-viz-bar">
-        <div className="gx-viz-tabs" role="tablist" aria-label="Simulation visualization views">
-          {availableViews.map((v) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={view === v}
-              className={`gx-viz-tab ${view === v ? "active" : ""}`}
-              onClick={() => setView(v)}
-            >
-              {v === "curve" && <TrendingUp size={13} />}
-              {v === "phase" && <Activity size={13} />}
-              {v === "diagram" && <GitCommitHorizontal size={13} />}
-              {v === "sensitivity" && <Sliders size={13} />}
-              {VIEW_LABELS[v]}
-            </button>
-          ))}
-        </div>
+        <AnimatedTabs
+          compact
+          layoutId="gx-sim-viz-tabs"
+          ariaLabel="Simulation visualization views"
+          value={view}
+          onChange={(next) => setView(next as SimVizView)}
+          tabs={availableViews.map((v) => ({
+            id: v,
+            label: VIEW_LABELS[v],
+            icon:
+              v === "curve" ? (
+                <TrendingUp size={13} />
+              ) : v === "phase" ? (
+                <Activity size={13} />
+              ) : v === "diagram" ? (
+                <GitCommitHorizontal size={13} />
+              ) : (
+                <Sliders size={13} />
+              ),
+          }))}
+        />
 
         {maxIndex > 0 && view !== "sensitivity" && (
           <div className="gx-viz-scrubber">
@@ -385,22 +391,30 @@ function PhaseView({
     <div className="gx-chart-wrap">
       {run.series.length > 2 && (
         <div className="gx-phase-axes">
-          <label>
-            Horizontal:
-            <select className="gx-select" value={phaseX} onChange={(e) => onChangeAxes(Number(e.target.value), phaseY)}>
-              {run.series.map((s, i) => (
-                <option key={s.label} value={i}>{s.label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Vertical:
-            <select className="gx-select" value={phaseY} onChange={(e) => onChangeAxes(phaseX, Number(e.target.value))}>
-              {run.series.map((s, i) => (
-                <option key={s.label} value={i}>{s.label}</option>
-              ))}
-            </select>
-          </label>
+          <div className="flex items-center gap-2">
+            <span>Horizontal:</span>
+            <div style={{ minWidth: 130 }}>
+              <AnimatedSelect
+                size="sm"
+                ariaLabel="Horizontal phase axis"
+                value={String(phaseX)}
+                onValueChange={(val) => onChangeAxes(Number(val), phaseY)}
+                options={run.series.map((s, i) => ({ value: String(i), label: s.label }))}
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span>Vertical:</span>
+            <div style={{ minWidth: 130 }}>
+              <AnimatedSelect
+                size="sm"
+                ariaLabel="Vertical phase axis"
+                value={String(phaseY)}
+                onValueChange={(val) => onChangeAxes(phaseX, Number(val))}
+                options={run.series.map((s, i) => ({ value: String(i), label: s.label }))}
+              />
+            </div>
+          </div>
         </div>
       )}
       <svg viewBox={`0 0 ${width} ${height}`} className="gx-chart" role="img" aria-label={`Phase portrait of ${sx.label} vs ${sy.label}`}>

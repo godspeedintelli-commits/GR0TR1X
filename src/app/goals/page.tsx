@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { Check, LoaderCircle, Route, Sparkles, Target } from "lucide-react";
 import Shell from "@/components/Shell";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Note, Panel } from "@/components/ui";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 import type { Roadmap } from "@/lib/types";
 
@@ -42,11 +45,16 @@ export default function GoalsPage() {
     }
     setBusy(true);
     setError("");
+    setAgentActivity("strategist", "thinking");
     try {
       const goal = await api<Goal>("goals", { method: "POST", action: "create", body: { ambition: ambition.trim() } });
       setGoals((prev) => [goal, ...prev]);
       setAmbition("");
+      setAgentActivity("strategist", "success");
+      window.setTimeout(() => setAgentActivity("strategist", "idle"), 1800);
     } catch (err) {
+      setAgentActivity("strategist", "error");
+      window.setTimeout(() => setAgentActivity("strategist", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -71,11 +79,20 @@ export default function GoalsPage() {
 
         {error && <div className="gx-error">{error}</div>}
 
+        <AgentCompanion
+          agentId="strategist"
+          subtitle="Strategist compiles ambitions into concrete knowledge, projects, and milestones anchored to your learner model."
+          stateOverride={busy ? "thinking" : undefined}
+          className="mb-4"
+        />
+
         <Panel title="Compile a roadmap">
           <textarea
             className="gx-textarea gx-textarea-lg"
             value={ambition}
             onChange={(event) => setAmbition(event.target.value)}
+            onFocus={() => setAgentActivity("strategist", "listening")}
+            onBlur={() => setAgentActivity("strategist", "idle")}
             placeholder="I want to build my own artificial intelligence company."
             rows={3}
             maxLength={2000}
@@ -86,8 +103,9 @@ export default function GoalsPage() {
         </Panel>
 
         {goals.length ? (
-          goals.map((goal) => (
-            <Panel key={goal.id} title={goal.title} subtitle={goal.ambition} className="gx-goal">
+          goals.map((goal, idx) => (
+            <AnimatedContent key={goal.id} delay={idx * 0.04}>
+              <Panel title={goal.title} subtitle={goal.ambition} className="gx-goal">
               {goal.roadmap ? (
                 <>
                   <p className="gx-goal-summary">{goal.roadmap.summary}</p>
@@ -179,7 +197,8 @@ export default function GoalsPage() {
               ) : (
                 <p className="gx-muted">No roadmap attached yet.</p>
               )}
-            </Panel>
+              </Panel>
+            </AnimatedContent>
           ))
         ) : (
           <EmptyState

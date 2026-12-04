@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { Check, Circle, LoaderCircle, Plus, Target, Zap } from "lucide-react";
 import Shell from "@/components/Shell";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedContent, SpotlightTiltCard } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Field, Note, Panel } from "@/components/ui";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 import type { MissionStep } from "@/lib/types";
 
@@ -52,6 +55,7 @@ export default function MissionsPage() {
     }
     setBusy(true);
     setError("");
+    setAgentActivity("orchestrator", "working");
     try {
       const mission = await api<Mission>("missions", {
         method: "POST",
@@ -72,7 +76,11 @@ export default function MissionsPage() {
       setTitle("");
       setObjective("");
       setDeliverable("");
+      setAgentActivity("orchestrator", "success");
+      window.setTimeout(() => setAgentActivity("orchestrator", "idle"), 1600);
     } catch (err) {
+      setAgentActivity("orchestrator", "error");
+      window.setTimeout(() => setAgentActivity("orchestrator", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -94,14 +102,22 @@ export default function MissionsPage() {
 
         {error && <div className="gx-error">{error}</div>}
 
+        <AgentCompanion
+          agentId="orchestrator"
+          subtitle="Orchestrator tracks deliverable-based missions across Absorb, Brainstorm, Forge, and Assessment."
+          stateOverride={busy ? "working" : undefined}
+          className="mb-4"
+        />
+
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             {missions.length ? (
               missions.map((mission) => {
                 const done = mission.steps.filter((step) => step.done).length;
                 const progress = mission.steps.length ? done / mission.steps.length : 0;
                 return (
-                  <Panel key={mission.id} title={mission.title} subtitle={mission.objective}>
+                  <SpotlightTiltCard key={mission.id} className="rounded-xl mb-4" maxTilt={2}>
+                    <Panel title={mission.title} subtitle={mission.objective}>
                     <div className="gx-mission-top">
                       <div className="gx-mission-progress">
                         <div className="gx-meter">
@@ -131,15 +147,16 @@ export default function MissionsPage() {
                       ))}
                     </ul>
                     <div className="gx-footnote">Created {relative(mission.createdAt)}</div>
-                  </Panel>
+                    </Panel>
+                  </SpotlightTiltCard>
                 );
               })
             ) : (
               <EmptyState icon={<Zap size={22} />} title="No missions yet" body="Create one and it will track itself from your real work." />
             )}
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="New mission">
               <Field label="Title">
                 <input
@@ -174,7 +191,7 @@ export default function MissionsPage() {
               </Button>
               <Note tone="info">A standard four-step path is added: learn, think, build, prove.</Note>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

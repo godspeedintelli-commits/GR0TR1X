@@ -21,11 +21,22 @@ import ModuleWorkspace from "@/components/ModuleWorkspace";
 import ImportPicker from "@/components/ImportPicker";
 import type { MemoryRef } from "@/lib/types";
 import { ChatThread } from "@/components/Chat";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedTabs } from "@/components/primitives";
 import { Badge, Button, Field, Note, Panel } from "@/components/ui";
 import ModeSelector, { useModuleMode } from "@/components/ModeSelector";
+import { setAgentActivity } from "@/lib/agent-events";
 import { getMode } from "@/lib/modes";
 import { api, relative } from "@/lib/client";
 import type { ChatMessage, DiscoveryStep, Finding, Notes } from "@/lib/types";
+
+const BRAINSTORM_AGENT: Record<string, { id: string; label: string }> = {
+  normal: { id: "thinker", label: "Thinker" },
+  scratch: { id: "mentor", label: "Mentor" },
+  sparring: { id: "challenger", label: "Challenger" },
+  strategy: { id: "strategist", label: "Strategist" },
+  research: { id: "researcher", label: "Researcher" },
+};
 
 
 type BrainSession = {
@@ -80,13 +91,17 @@ export default function BrainstormPage() {
     void load();
   }, []);
 
+  const activeAgent = BRAINSTORM_AGENT[active?.mode ?? mode] ?? BRAINSTORM_AGENT.normal;
+
   async function start() {
     if (problem.trim().length < 3) {
       setError("Bring a problem, an ambition or an idea.");
       return;
     }
+    const agent = BRAINSTORM_AGENT[mode] ?? BRAINSTORM_AGENT.normal;
     setBusy(true);
     setError("");
+    setAgentActivity(agent.id, "working", { label: "framing problem" });
     try {
       const session = await api<BrainSession>("brainstorm", {
         method: "POST",
@@ -98,8 +113,10 @@ export default function BrainstormPage() {
       setProblem("");
       setImportRefs([]);
       setTab("thread");
+      setAgentActivity(agent.id, "success", { label: "ready", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(agent.id, "error", { label: "error", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -110,6 +127,7 @@ export default function BrainstormPage() {
     if (intent === "continue" && !input.trim()) return;
     setBusy(true);
     setError("");
+    setAgentActivity(activeAgent.id, "thinking", { label: intent === "finish" ? "reviewing derivation" : "thinking" });
     try {
       const updated = await api<BrainSession>("brainstorm", {
         method: "POST",
@@ -120,8 +138,10 @@ export default function BrainstormPage() {
       setActive(updated);
       setSessions((prev) => prev.map((session) => (session.id === updated.id ? updated : session)));
       setInput("");
+      setAgentActivity(activeAgent.id, "success", { label: "responded", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(activeAgent.id, "error", { label: "check input", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -236,6 +256,10 @@ export default function BrainstormPage() {
         </aside>
 
         <section className="gx-main-col">
+          <AgentCompanion
+            agentId={activeAgent.id}
+            subtitle={getMode("brainstorm", active?.mode ?? mode).description}
+          />
           {active ? (
             <>
               <header className="gx-session-head">
@@ -273,22 +297,32 @@ export default function BrainstormPage() {
                 </div>
               )}
 
-              <div className="gx-tabs">
-                <button className={tab === "thread" ? "active" : ""} onClick={() => setTab("thread")}>
-                  Dialogue
-                </button>
-                <button className={tab === "notes" ? "active" : ""} onClick={() => setTab("notes")}>
-                  Notes {active.notes && <span className="gx-tab-count">{countNotes(active.notes)}</span>}
-                </button>
-                <button className={tab === "findings" ? "active" : ""} onClick={() => setTab("findings")}>
-                  Findings {active.findings.length > 0 && <span className="gx-tab-count">{active.findings.length}</span>}
-                </button>
-              </div>
+              <AnimatedTabs
+                layoutId="gx-brainstorm-tabs"
+                ariaLabel="Brainstorm workspace tabs"
+                value={tab}
+                onChange={(next) => setTab(next as typeof tab)}
+                tabs={[
+                  { id: "thread", label: "Dialogue" },
+                  {
+                    id: "notes",
+                    label: "Notes",
+                    badge: active.notes ? <span className="gx-tab-count">{countNotes(active.notes)}</span> : undefined,
+                  },
+                  {
+                    id: "findings",
+                    label: "Findings",
+                    badge: active.findings.length > 0 ? <span className="gx-tab-count">{active.findings.length}</span> : undefined,
+                  },
+                ]}
+              />
 
               {tab === "thread" && (
                 <Panel className="gx-chat-panel">
                   <ChatThread
                     messages={active.messages}
+                    thinking={busy}
+                    agentLabel={activeAgent.label}
                     empty={
                       <div className="gx-empty">
                         <Sparkles size={24} />
@@ -312,6 +346,8 @@ export default function BrainstormPage() {
                     <textarea
                       className="gx-textarea"
                       value={input}
+                      onFocus={() => !busy && setAgentActivity(activeAgent.id, "listening", { label: "listening" })}
+                      onBlur={() => !busy && setAgentActivity(activeAgent.id, "idle")}
                       onChange={(event) => setInput(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" && !event.shiftKey) {

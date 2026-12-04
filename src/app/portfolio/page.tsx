@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Award, Download, FileText, LoaderCircle, ShieldCheck } from "lucide-react";
 import Shell from "@/components/Shell";
-import { Badge, Button, EmptyState, Note, Panel } from "@/components/ui";
+import { AnimatedContent, SpotlightTiltCard } from "@/components/reactbits";
+import { Badge, Button, EmptyState, Panel } from "@/components/ui";
 import { api, download } from "@/lib/client";
 
 type Statement = { statement: string; source: string; refId: string };
@@ -96,10 +97,11 @@ export default function PortfolioPage() {
         )}
 
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             {data?.records.length ? (
               data.records.map((record) => (
-                <Panel key={record.domain} title={record.domain} subtitle={`${record.concepts} concepts tracked`}>
+                <SpotlightTiltCard key={record.domain} className="rounded-xl mb-4" maxTilt={2}>
+                  <Panel title={record.domain} subtitle={`${record.concepts} concepts tracked`}>
                   <div className="gx-record-head">
                     <Badge tone={record.level.includes("independently") ? "good" : record.level === "demonstrated with support" ? "accent" : "warn"}>
                       {record.level}
@@ -132,7 +134,8 @@ export default function PortfolioPage() {
                       </div>
                     </div>
                   )}
-                </Panel>
+                  </Panel>
+                </SpotlightTiltCard>
               ))
             ) : (
               <EmptyState
@@ -141,9 +144,9 @@ export default function PortfolioPage() {
                 body="Learn, think, build and prove something — evidence appears here automatically."
               />
             )}
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="How mastery is decided">
               <ul className="gx-bullets">
                 <li>Concepts carry four independent scores: recognition, explanation, application and transfer.</li>
@@ -152,7 +155,7 @@ export default function PortfolioPage() {
                 <li>Discussion is never counted as mastery.</li>
               </ul>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

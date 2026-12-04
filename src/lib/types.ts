@@ -420,3 +420,366 @@ export type ImportedSource = {
   equations: EquationCandidate[];
   importedAt: string;
 };
+
+/* --------------------- source-first notebooks & citations ----------------- */
+
+export type SourceKind = "file" | "text" | "note" | "url" | "youtube" | "session-summary";
+export type SourceExtractionStatus = "loading" | "ready" | "failed" | "unsupported";
+
+export type SourceChunk = {
+  id: string;
+  label: string;
+  excerpt: string;
+  location?: string;
+  startOffset: number;
+  endOffset: number;
+};
+
+export type SessionSummaryProvenance = {
+  kind: MemoryKind | "story";
+  id: string;
+  title: string;
+  subtitle?: string;
+  summaryVersion: number;
+  sourceCreatedAt?: string;
+  snapshotAt: string;
+  concepts?: string[];
+  findings?: string[];
+  decisions?: string[];
+  questions?: string[];
+  conclusions?: string[];
+  artifacts?: string[];
+  sourceRefs?: string[];
+};
+
+export type NotebookSourceRecord = {
+  id: string;
+  notebookId: string;
+  kind: SourceKind;
+  displayName: string;
+  sourceRef: string;
+  mimeType: string;
+  folder: string;
+  labels: string[];
+  content: string;
+  chunks: SourceChunk[];
+  extractionStatus: SourceExtractionStatus;
+  processingStatus: SourceExtractionStatus;
+  errorMessage: string;
+  selected: boolean;
+  version: number;
+  importedRef: SessionSummaryProvenance | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkspaceResponseStyle =
+  | "detailed"
+  | "concise"
+  | "socratic"
+  | "analytical"
+  | "exploratory"
+  | "tutorial"
+  | "custom";
+
+export type WorkspaceSourcePolicy = "strict_selected" | "combine_general" | "separate_explicit";
+
+export type WorkspaceInstructions = {
+  purpose: string;
+  context: string;
+  goals: string;
+  aiBehavior: string;
+  responseStyle: WorkspaceResponseStyle;
+  customStyle: string;
+  rules: string;
+  sourceUsage: WorkspaceSourcePolicy;
+  specialInstructions: string;
+  masterText: string;
+  updatedAt: string;
+};
+
+export type WorkspaceInstructionSnapshot = {
+  id: string;
+  version: number;
+  summary: string;
+  instructions: WorkspaceInstructions;
+  savedAt: string;
+};
+
+export type NotebookRecord = {
+  id: string;
+  title: string;
+  description: string;
+  activeModule: "absorb" | "brainstorm" | "forge";
+  activeProjectId: string | null;
+  activeSessionIds: Record<string, string>;
+  instructions: WorkspaceInstructions;
+  instructionsHistory: WorkspaceInstructionSnapshot[];
+  archived: boolean;
+  sourceCount?: number;
+  selectedSourceCount?: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CitationRef = {
+  index: number;
+  sourceId: string;
+  sourceName: string;
+  chunkId?: string;
+  location?: string;
+  excerpt: string;
+};
+
+/* ------------------------- brainstorm thinking canvas --------------------- */
+
+export type CanvasNodeCategory =
+  | "main_idea"
+  | "question"
+  | "hypothesis"
+  | "fact"
+  | "evidence"
+  | "assumption"
+  | "argument"
+  | "counterargument"
+  | "alternative"
+  | "decision"
+  | "conclusion"
+  | "open_problem";
+
+export type CanvasSourceRef = {
+  sourceId: string;
+  sourceName: string;
+  chunkId?: string;
+  location?: string;
+  excerpt: string;
+};
+
+export type CanvasNode = {
+  id: string;
+  category: CanvasNodeCategory;
+  title: string;
+  body: string;
+  x: number;
+  y: number;
+  width?: number;
+  clusterId?: string | null;
+  sourceRefs: CanvasSourceRef[];
+  status: "accepted" | "ai-proposed";
+  author: "user" | "ai";
+  rationale?: string;
+  createdAt: string;
+};
+
+export type CanvasEdge = {
+  id: string;
+  fromId: string;
+  toId: string;
+  label: string;
+  status: "accepted" | "ai-proposed";
+  author: "user" | "ai";
+};
+
+export type CanvasCluster = {
+  id: string;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type CanvasViewport = {
+  x: number;
+  y: number;
+  zoom: number;
+};
+
+export type CanvasActivityEntry = {
+  id?: string;
+  at?: string;
+  createdAt?: string;
+  actor: "user" | "ai" | "system";
+  summary: string;
+};
+
+export type ThinkingCanvasRecord = {
+  id: string;
+  notebookId: string | null;
+  sessionId: string | null;
+  title: string;
+  version: number;
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+  clusters: CanvasCluster[];
+  viewport: CanvasViewport;
+  activity: CanvasActivityEntry[];
+  updatedAt: string;
+};
+
+/* ------------------------------- story mode ------------------------------- */
+
+export type StoryGenre =
+  | "mystery"
+  | "crime"
+  | "thriller"
+  | "horror"
+  | "scifi"
+  | "fantasy"
+  | "adventure"
+  | "historical"
+  | "espionage"
+  | "political"
+  | "exploration"
+  | "educational"
+  | "custom";
+
+export type StoryClue = {
+  id: string;
+  title: string;
+  kind: "document" | "testimony" | "log" | "observation" | "artifact" | "experiment";
+  location: string;
+  summary: string;
+  detail: string;
+  discovered: boolean;
+  pinned?: boolean;
+  sourceRef?: string;
+  timestamp?: string;
+};
+
+export type StoryCharacter = {
+  id: string;
+  name: string;
+  role: string;
+  motive: string;
+  location: string;
+  trustworthy: boolean;
+  knowledgeBoundary: string[];
+  knownFacts: string[];
+  secretFacts: string[];
+  interviewed: boolean;
+  lastStatement?: string;
+};
+
+export type StoryLocation = {
+  id: string;
+  name: string;
+  description: string;
+  inspected: boolean;
+  clueIds: string[];
+};
+
+export type StoryTimelineEntry = {
+  id: string;
+  time: string;
+  event: string;
+  revealed: boolean;
+  source?: string;
+};
+
+export type StoryChoice = {
+  id: string;
+  label: string;
+  impact: string;
+  irreversible?: boolean;
+};
+
+export type StoryHypothesis = {
+  id: string;
+  text: string;
+  confidence: "low" | "medium" | "high" | number;
+  status?: "active" | "supported" | "refuted";
+  supportingClueIds?: string[];
+  pinned?: boolean;
+  createdAt?: string;
+};
+
+export type StoryQueryTable = {
+  table: string;
+  description: string;
+  columns: string[];
+  rows: Record<string, string | number | boolean>[];
+};
+
+export type StoryCanonicalTruth = {
+  culpritOrRootCause: string;
+  acceptedAliases: string[];
+  mechanism: string;
+  essentialEvidenceIds: string[];
+  summary: string;
+};
+
+export type StoryWorld = {
+  setting: string;
+  locations: StoryLocation[];
+  characters: StoryCharacter[];
+  timeline: StoryTimelineEntry[];
+  clues: StoryClue[];
+  queryTables: StoryQueryTable[];
+};
+
+export type StoryState = {
+  currentLocation: string;
+  turn: number;
+  inventory: string[];
+  discoveredClueIds: string[];
+  inspectedLocations: string[];
+  interviewedIds: string[];
+  revealedTimelineIds: string[];
+  hypotheses: StoryHypothesis[];
+  choicesMade: string[];
+  currentChoices: StoryChoice[];
+  checkpoints: {
+    id: string;
+    label: string;
+    turn: number;
+    createdAt: string;
+    location?: string;
+    discoveredClueIds?: string[];
+    hypotheses?: StoryHypothesis[];
+    snapshot?: Record<string, unknown>;
+  }[];
+  boardNotes: string;
+  queryHistory: { id: string; query?: string; sql?: string; rowCount: number; summary: string; at?: string; createdAt?: string }[];
+  resolution?: {
+    solved: boolean;
+    accusedOrRootCause?: string;
+    submittedAnswer?: string;
+    explanation?: string;
+    feedback: string;
+    score: number;
+    verifiedAt?: string;
+    resolvedAt?: string;
+  };
+};
+
+export type StoryRecord = {
+  id: string;
+  notebookId: string | null;
+  module: "absorb" | "brainstorm" | "forge";
+  projectId: string | null;
+  genre: StoryGenre;
+  difficulty: "accessible" | "standard" | "rigorous";
+  title: string;
+  premise: string;
+  objective: string;
+  status: "active" | "completed" | "failed";
+  chapters: { index: number; title: string; summary: string; unlocked: boolean }[];
+  currentChapter: number;
+  world: {
+    setting: string;
+    locations: StoryLocation[];
+    characters: Omit<StoryCharacter, "secretFacts" | "knowledgeBoundary">[];
+    timeline: StoryTimelineEntry[];
+    clues: StoryClue[];
+    queryTables: StoryQueryTable[];
+  };
+  state: StoryState;
+  messages: ChatMessage[];
+  canonicalReveal?: { culpritOrRootCause: string; mechanism: string; summary: string } | null;
+  createdAt: string;
+  updatedAt: string;
+};
+

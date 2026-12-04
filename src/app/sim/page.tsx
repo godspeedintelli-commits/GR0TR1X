@@ -26,9 +26,13 @@ import {
 import Shell from "@/components/Shell";
 import PremiumGate from "@/components/PremiumGate";
 import ImportPicker from "@/components/ImportPicker";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedModal, AnimatedTabs, MultiStepLoader, type MultiStepItem } from "@/components/primitives";
+import { AnimatedContent } from "@/components/reactbits";
 import type { MemoryRef } from "@/lib/types";
 import SimVisuals, { type SimVisualRun } from "@/components/SimVisuals";
 import { Badge, Button, EmptyState, Field, Note, Panel } from "@/components/ui";
+import { setAgentActivity, triggerAgentHandoff } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 import type { ParameterSensitivity } from "@/lib/gen-sim";
 import type {
@@ -75,6 +79,17 @@ function SimulationStudioBody() {
   const [question, setQuestion] = useState("");
   const [askMode, setAskMode] = useState<"question" | "modify">("question");
   const [asking, setAsking] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotLabel, setSnapshotLabel] = useState("");
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [notebookId, setNotebookId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const nb = new URLSearchParams(window.location.search).get("notebookId");
+    if (nb) setNotebookId(nb);
+  }, []);
 
   const loadLibrary = useCallback(async (query = "") => {
     try {
@@ -141,22 +156,31 @@ function SimulationStudioBody() {
       return;
     }
     setBusy(true);
+    setGenerating(true);
     setError("");
     setBlocked("");
     setBlockedTrace(null);
     setNotice("");
+    setAgentActivity("sim_director", "thinking");
     try {
       const data = await api<GenerateResponse>("sim", {
         method: "POST",
         action: "generate",
-        body: { request: request.trim(), importRefs },
+        body: { request: request.trim(), importRefs, notebookId },
       });
       if (data.status !== "created" || !data.simulation) {
         setBlocked(data.message ?? "The simulation could not be verified for release.");
         setBlockedTrace(data.collaboration ?? null);
+        setAgentActivity("sim_verifier", "error");
+        setAgentActivity("sim_director", "idle");
+        window.setTimeout(() => setAgentActivity("sim_verifier", "idle"), 1800);
         return;
       }
       const traceCount = data.simulation.collaboration?.assignedAgents.length ?? 0;
+      triggerAgentHandoff("sim_director", "sim_verifier", "Verified simulation");
+      setAgentActivity("sim_director", "idle");
+      setAgentActivity("sim_verifier", "success");
+      window.setTimeout(() => setAgentActivity("sim_verifier", "idle"), 1800);
       setNotice(
         `Coordinated ${traceCount} simulation agents, passed independent verification (${data.simulation.verification?.status ?? "verified"}), and saved to your library.`,
       );
@@ -168,9 +192,12 @@ function SimulationStudioBody() {
       if (data.run) setRun(data.run);
       if (data.sensitivity) setSensitivity(data.sensitivity);
     } catch (err) {
+      setAgentActivity("sim_director", "error");
+      window.setTimeout(() => setAgentActivity("sim_director", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
+      setGenerating(false);
     }
   }
 
@@ -344,8 +371,10 @@ function SimulationStudioBody() {
 
   async function submitLearningInteraction() {
     if (!active || question.trim().length < 3) return;
+    const specialistId = askMode === "modify" ? "model_architect" : "domain_expert";
     setAsking(true);
     setError("");
+    setAgentActivity(specialistId, "working");
     try {
       const data = await api<{
         status: string;
@@ -358,7 +387,7 @@ function SimulationStudioBody() {
         method: "POST",
         action: "ask",
         id: active.id,
-        body: { question: question.trim(), intent: askMode, params },
+        body: { question: question.trim(), intent: askMode, params, notebookId },
       });
       setActive(data.simulation);
       if (data.status === "modified") {
@@ -370,8 +399,12 @@ function SimulationStudioBody() {
       } else if (data.run) {
         setRun(data.run);
       }
+      setAgentActivity(specialistId, "success");
+      window.setTimeout(() => setAgentActivity(specialistId, "idle"), 1800);
       setQuestion("");
     } catch (err) {
+      setAgentActivity(specialistId, "error");
+      window.setTimeout(() => setAgentActivity(specialistId, "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setAsking(false);
@@ -380,6 +413,20 @@ function SimulationStudioBody() {
 
   const verification = active?.verification;
   const collaboration = active?.collaboration;
+  const companionId = asking
+    ? askMode === "modify"
+      ? "model_architect"
+      : "domain_expert"
+    : generating
+      ? "sim_director"
+      : "sim_director";
+
+  const livePipelineSteps: MultiStepItem[] = [
+    { id: "director", label: "Simulation Director", detail: "Triage complexity and assign specialist wing", status: "active" },
+    { id: "architect", label: "Model Architect", detail: "Formulate equations, state bounds, and assumptions", status: "pending" },
+    { id: "engineer", label: "Simulation Engineer", detail: "Compile safe grammar and compute RK4 trajectory", status: "pending" },
+    { id: "verifier", label: "Verification Agent", detail: "Stress-test boundary extremes and constraints", status: "pending" },
+  ];
 
   return (
     <Shell env="sim" title="Simulation Studio">
@@ -405,6 +452,13 @@ function SimulationStudioBody() {
 
         {error && <div className="gx-error">{error}</div>}
         {notice && <Note tone="good">{notice}</Note>}
+
+        <AgentCompanion
+          agentId={companionId}
+          subtitle="Simulation Director coordinates Model Architect, Simulation Engineer, and Verification Agent before releasing any run."
+          stateOverride={generating || asking ? "working" : undefined}
+          className="mb-4"
+        />
 
         <Panel
           title="Generate a simulation"
@@ -434,6 +488,15 @@ function SimulationStudioBody() {
             </Button>
           </div>
 
+          {generating && (
+            <MultiStepLoader
+              className="mt-4"
+              title="Multi-agent verification pipeline"
+              subtitle="Compiling and verifying equations on the server"
+              steps={livePipelineSteps}
+            />
+          )}
+
           {blocked && (
             <div className="gx-sim-blocked">
               <Note tone="warn">
@@ -445,7 +508,7 @@ function SimulationStudioBody() {
         </Panel>
 
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             {active ? (
               <>
                 <Panel
@@ -504,17 +567,22 @@ function SimulationStudioBody() {
                   <div className="gx-sim-toolbar">
                     <Button
                       variant="ghost"
-                      onClick={() =>
-                        void act("save-experiment", {
-                          label: prompt("Name this experiment snapshot", `Snapshot ${active.experiments.length + 1}`) ?? "",
-                          params,
-                        })
-                      }
+                      onClick={() => {
+                        setSnapshotLabel(`Snapshot ${active.experiments.length + 1}`);
+                        setSnapshotOpen(true);
+                      }}
                       disabled={busy}
                     >
                       <Copy size={14} /> Save snapshot
                     </Button>
-                    <Button variant="ghost" onClick={() => void rename(prompt("Rename simulation", active.title) ?? active.title)} disabled={busy}>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setRenameTitle(active.title);
+                        setRenameOpen(true);
+                      }}
+                      disabled={busy}
+                    >
                       <Pencil size={14} /> Rename
                     </Button>
                     <Button variant="ghost" onClick={() => void act("duplicate")} disabled={busy}>
@@ -762,21 +830,18 @@ function SimulationStudioBody() {
                   title="Ask the Simulation Agents"
                   subtitle="Ask why outputs behave this way, test edge cases (@sim_verifier, @domain_expert, @model_architect), or modify assumptions"
                 >
-                  <div className="gx-sim-ask-modes">
-                    <button
-                      type="button"
-                      className={`gx-viz-tab ${askMode === "question" ? "active" : ""}`}
-                      onClick={() => setAskMode("question")}
-                    >
-                      <MessageSquare size={13} /> Explain &amp; explore behaviour
-                    </button>
-                    <button
-                      type="button"
-                      className={`gx-viz-tab ${askMode === "modify" ? "active" : ""}`}
-                      onClick={() => setAskMode("modify")}
-                    >
-                      <Wand2 size={13} /> Modify assumptions / equations
-                    </button>
+                  <div className="mb-3">
+                    <AnimatedTabs
+                      compact
+                      layoutId="gx-sim-ask-tabs"
+                      ariaLabel="Simulation specialist mode"
+                      value={askMode}
+                      onChange={(next) => setAskMode(next as "question" | "modify")}
+                      tabs={[
+                        { id: "question", label: "Explain & explore behaviour", icon: <MessageSquare size={13} /> },
+                        { id: "modify", label: "Modify assumptions / equations", icon: <Wand2 size={13} /> },
+                      ]}
+                    />
                   </div>
 
                   {(active.chat ?? []).length > 0 && (
@@ -845,9 +910,9 @@ function SimulationStudioBody() {
                 />
               </Panel>
             )}
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="Saved simulation library" subtitle="Reopened locally without re-calling AI agents">
               <div className="gx-search">
                 <Search size={15} />
@@ -892,8 +957,75 @@ function SimulationStudioBody() {
                 <Sparkles size={14} /> Unverified simulations are never released as scientifically accurate.
               </Note>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
+
+        <AnimatedModal
+          open={snapshotOpen}
+          onOpenChange={setSnapshotOpen}
+          title="Save experiment snapshot"
+          description="Record the current parameter values so you can reload this regime anytime."
+          maxWidth="max-w-md"
+        >
+          <Field label="Snapshot name">
+            <input
+              className="gx-input"
+              value={snapshotLabel}
+              onChange={(event) => setSnapshotLabel(event.target.value)}
+              placeholder="e.g. Oscillatory regime"
+              maxLength={120}
+            />
+          </Field>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setSnapshotOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const label = snapshotLabel.trim() || `Snapshot ${(active?.experiments.length ?? 0) + 1}`;
+                setSnapshotOpen(false);
+                void act("save-experiment", { label, params });
+              }}
+              disabled={busy}
+            >
+              Save snapshot
+            </Button>
+          </div>
+        </AnimatedModal>
+
+        <AnimatedModal
+          open={renameOpen}
+          onOpenChange={setRenameOpen}
+          title="Rename simulation"
+          description="Update how this simulation appears in your library."
+          maxWidth="max-w-md"
+        >
+          <Field label="Simulation title">
+            <input
+              className="gx-input"
+              value={renameTitle}
+              onChange={(event) => setRenameTitle(event.target.value)}
+              maxLength={160}
+            />
+          </Field>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setRenameOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const next = renameTitle.trim();
+                setRenameOpen(false);
+                if (next) void rename(next);
+              }}
+              disabled={busy || !renameTitle.trim()}
+            >
+              Save title
+            </Button>
+          </div>
+        </AnimatedModal>
       </div>
     </Shell>
   );

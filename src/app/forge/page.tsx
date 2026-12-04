@@ -20,8 +20,11 @@ import ModuleWorkspace from "@/components/ModuleWorkspace";
 import ImportPicker from "@/components/ImportPicker";
 import type { MemoryRef } from "@/lib/types";
 import { ChatThread } from "@/components/Chat";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
 import { Badge, Button, Field, Note, Panel } from "@/components/ui";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
 import ModeSelector, { useModuleMode } from "@/components/ModeSelector";
+import { setAgentActivity } from "@/lib/agent-events";
 import { getMode } from "@/lib/modes";
 import { api, relative } from "@/lib/client";
 import type { ChatMessage, FileNode, ForgeVersion } from "@/lib/types";
@@ -126,13 +129,17 @@ export default function ForgePage() {
     void load();
   }, []);
 
+  const forgeAgentId = projectMode === "builder" ? "engineer" : "tutor";
+
   async function create() {
     if (name.trim().length < 2 || goal.trim().length < 3) {
       setError("Give the project a name and a goal.");
       return;
     }
+    const targetAgent = mode === "builder" ? "engineer" : "tutor";
     setBusy(true);
     setError("");
+    setAgentActivity(targetAgent, "working", { label: "scaffolding project" });
     try {
       const project = await api<Project>("forge", {
         method: "POST",
@@ -145,8 +152,10 @@ export default function ForgePage() {
       setGoal("");
       setImportRefs([]);
       setOpenFile(null);
+      setAgentActivity(targetAgent, "success", { label: "created", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(targetAgent, "error", { label: "creation error", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -156,6 +165,7 @@ export default function ForgePage() {
     if (!active || !input.trim() || busy) return;
     setBusy(true);
     setError("");
+    setAgentActivity(forgeAgentId, "working", { label: projectMode === "builder" ? "drafting changes" : "reviewing code" });
     try {
       const updated = await api<Project>("forge", {
         method: "POST",
@@ -166,8 +176,10 @@ export default function ForgePage() {
       setActive(updated);
       setProjects((prev) => prev.map((project) => (project.id === updated.id ? updated : project)));
       setInput("");
+      setAgentActivity(forgeAgentId, "success", { label: "updated files", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(forgeAgentId, "error", { label: "request failed", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -175,6 +187,7 @@ export default function ForgePage() {
 
   async function restore(versionId: string) {
     if (!active) return;
+    setAgentActivity(forgeAgentId, "working", { label: "restoring version" });
     try {
       const updated = await api<Project>("forge", {
         method: "POST",
@@ -184,8 +197,10 @@ export default function ForgePage() {
       });
       setActive(updated);
       setProjects((prev) => prev.map((project) => (project.id === updated.id ? updated : project)));
+      setAgentActivity(forgeAgentId, "success", { label: "restored", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(forgeAgentId, "error", { label: "restore failed", autoResetMs: 2200 });
     }
   }
 
@@ -231,13 +246,18 @@ export default function ForgePage() {
               />
             </Field>
             <Field label="Stack">
-              <select className="gx-select" value={stack} onChange={(event) => setStack(event.target.value)}>
-                <option>TypeScript</option>
-                <option>JavaScript</option>
-                <option>Python</option>
-                <option>Go</option>
-                <option>Rust</option>
-              </select>
+              <AnimatedSelect
+                ariaLabel="Project stack"
+                value={stack}
+                onValueChange={setStack}
+                options={[
+                  { value: "TypeScript", label: "TypeScript" },
+                  { value: "JavaScript", label: "JavaScript" },
+                  { value: "Python", label: "Python" },
+                  { value: "Go", label: "Go" },
+                  { value: "Rust", label: "Rust" },
+                ]}
+              />
             </Field>
             <Note tone="info">
               {mode === "builder"
@@ -275,6 +295,14 @@ export default function ForgePage() {
         </aside>
 
         <section className="gx-main-col">
+          <AgentCompanion
+            agentId={forgeAgentId}
+            subtitle={
+              projectMode === "builder"
+                ? "Engineer inspects project context first, drafts diffs, and lists exact verification steps."
+                : "Learning Mode guides architecture and hints while keeping the code yours."
+            }
+          />
           {active ? (
             <>
               <header className="gx-session-head">
@@ -315,7 +343,7 @@ export default function ForgePage() {
                     <p className="gx-muted">No files yet — describe what you want built.</p>
                   )}
                   {file && (
-                    <pre className="gx-code">
+                    <pre className="gx-code" data-no-cursor-fx="true">
                       <code>{file.content}</code>
                     </pre>
                   )}
@@ -381,6 +409,8 @@ export default function ForgePage() {
               <Panel className="gx-chat-panel">
                 <ChatThread
                   messages={active.messages}
+                  thinking={busy}
+                  agentLabel={projectMode === "builder" ? "Engineer" : "Tutor"}
                   empty={
                     <div className="gx-empty">
                       <Hammer size={24} />
@@ -393,6 +423,8 @@ export default function ForgePage() {
                   <textarea
                     className="gx-textarea"
                     value={input}
+                    onFocus={() => !busy && setAgentActivity(forgeAgentId, "listening", { label: "listening" })}
+                    onBlur={() => !busy && setAgentActivity(forgeAgentId, "idle")}
                     onChange={(event) => setInput(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !event.shiftKey) {

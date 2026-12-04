@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { motion } from "motion/react";
 import {
   CheckCircle2,
   Circle,
@@ -13,9 +14,13 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { Badge, Button, Meter, Note, Panel, Spinner } from "@/components/ui";
+import { AnimatedTabs } from "@/components/primitives";
+import { AnimatedSelect } from "@/components/motion/AnimatedMenu";
+import { Badge, Button, Meter, Note, Panel } from "@/components/ui";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api } from "@/lib/client";
 import { DISCOVERY_STAGES, FORMALIZE_STAGE, mayExplain } from "@/lib/modes";
+import { MOTION_EASE, useReducedMotion } from "@/lib/motion";
 import type { AbsorbSessionRecord, DiscoveryState, SimResult } from "@/lib/types";
 
 type LibrarySim = {
@@ -111,10 +116,14 @@ export default function DiscoveryWorkspace({
     }
   }
 
+  const reduced = useReducedMotion();
+  const activeAgent = mayExplain(state.stage) ? "tutor" : "mentor";
+
   async function send(intent: "continue" | "hint" = "continue") {
     if (!input.trim() && intent === "continue") return;
     setBusy(true);
     setError("");
+    setAgentActivity(activeAgent, "thinking", { label: intent === "hint" ? "preparing hint" : "checking reasoning" });
     try {
       const updated = await api<AbsorbSessionRecord>("absorb", {
         method: "POST",
@@ -125,8 +134,10 @@ export default function DiscoveryWorkspace({
       onSession(updated);
       setState(updated.discovery ?? EMPTY);
       setInput("");
+      setAgentActivity(activeAgent, "success", { label: "updated stage", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(activeAgent, "error", { label: "check input", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -136,6 +147,7 @@ export default function DiscoveryWorkspace({
     if (!model) return;
     setBusy(true);
     setError("");
+    setAgentActivity(activeAgent, "working", { label: "running experiment" });
     try {
       const output = await api<{ session: AbsorbSessionRecord; result: SimResult }>("absorb", {
         method: "POST",
@@ -148,8 +160,10 @@ export default function DiscoveryWorkspace({
       setSimRun({ run: { result: output.result, params }, explanation: output.result.summary });
       setPrediction("");
       setTab("experiments");
+      setAgentActivity(activeAgent, "success", { label: "experiment logged", autoResetMs: 1800 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(activeAgent, "error", { label: "experiment failed", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -158,13 +172,16 @@ export default function DiscoveryWorkspace({
   async function formalize() {
     setBusy(true);
     setError("");
+    setAgentActivity("tutor", "working", { label: "formalizing derivation" });
     try {
       const updated = await api<AbsorbSessionRecord>("absorb", { method: "POST", action: "formalize", id: session.id });
       onSession(updated);
       setState(updated.discovery ?? EMPTY);
       setTab("formalize");
+      setAgentActivity("tutor", "success", { label: "formalized", autoResetMs: 2000 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity("tutor", "error", { label: "cannot formalize yet", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -179,12 +196,16 @@ export default function DiscoveryWorkspace({
     }
     setBusy(true);
     setError("");
+    setAgentActivity("examiner", "working", { label: "grading mastery" });
+    setAgentActivity(activeAgent, "working", { label: "reviewing answers" });
     try {
       const updated = await api<AbsorbSessionRecord>("absorb", { method: "POST", action: "assess", id: session.id, body: { answers: payload } });
       onSession(updated);
       setState(updated.discovery ?? EMPTY);
+      setAgentActivity(activeAgent, "success", { label: "graded", autoResetMs: 2000 });
     } catch (err) {
       setError((err as Error).message);
+      setAgentActivity(activeAgent, "error", { label: "grading error", autoResetMs: 2200 });
     } finally {
       setBusy(false);
     }
@@ -237,7 +258,13 @@ export default function DiscoveryWorkspace({
               const mistake = typeof meta.mistake === "string" ? meta.mistake : "";
               const isUser = message.role === "user";
               return (
-                <article key={message.id} className={`gx-dmsg ${isUser ? "user" : "bot"} ${verdict === "incorrect" ? "flagged" : ""}`}>
+                <motion.article
+                  key={message.id}
+                  initial={reduced ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={reduced ? { duration: 0 } : { duration: 0.24, ease: MOTION_EASE.editorial }}
+                  className={`gx-dmsg ${isUser ? "user" : "bot"} ${verdict === "incorrect" ? "flagged" : ""}`}
+                >
                   <div className="gx-dmsg-top">
                     <b>{isUser ? "You" : "Discovery mentor"}</b>
                     {typeof meta.stageKey === "string" && <span>{meta.stageKey}</span>}
@@ -249,7 +276,7 @@ export default function DiscoveryWorkspace({
                       <TriangleAlert size={13} /> {mistake}
                     </div>
                   )}
-                </article>
+                </motion.article>
               );
             })}
           </div>
@@ -258,6 +285,8 @@ export default function DiscoveryWorkspace({
             <textarea
               className="gx-textarea"
               value={input}
+              onFocus={() => !busy && setAgentActivity(activeAgent, "listening", { label: "listening" })}
+              onBlur={() => !busy && setAgentActivity(activeAgent, "idle")}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -286,12 +315,19 @@ export default function DiscoveryWorkspace({
         </section>
 
         <aside className="gx-discovery-side">
-          <div className="gx-tabs gx-tabs-sm">
-            <button className={tab === "board" ? "active" : ""} onClick={() => setTab("board")}>Board</button>
-            <button className={tab === "coverage" ? "active" : ""} onClick={() => setTab("coverage")}>Coverage</button>
-            <button className={tab === "experiments" ? "active" : ""} onClick={() => setTab("experiments")}>Experiments</button>
-            <button className={tab === "formalize" ? "active" : ""} onClick={() => setTab("formalize")}>Formalize</button>
-          </div>
+          <AnimatedTabs
+            compact
+            layoutId="gx-discovery-side-tabs"
+            ariaLabel="Discovery tools"
+            value={tab}
+            onChange={(next) => setTab(next as typeof tab)}
+            tabs={[
+              { id: "board", label: "Board" },
+              { id: "coverage", label: "Coverage" },
+              { id: "experiments", label: "Experiments" },
+              { id: "formalize", label: "Formalize" },
+            ]}
+          />
 
           {tab === "board" && (
             <Panel className="gx-discovery-panel">
@@ -393,19 +429,17 @@ export default function DiscoveryWorkspace({
             <Panel className="gx-discovery-panel" title="Experiments" subtitle="Results come from validated models — never invented by the AI">
               <div className="gx-field">
                 <span className="gx-field-label">Model</span>
-                <select
-                  className="gx-select"
+                <AnimatedSelect
+                  ariaLabel="Experiment simulation model"
                   value={modelId}
-                  onChange={(event) => {
-                    setModelId(event.target.value);
-                    const next = models.find((entry) => entry.id === event.target.value);
+                  onValueChange={(nextId) => {
+                    setModelId(nextId);
+                    const next = models.find((entry) => entry.id === nextId);
                     setParams(next ? Object.fromEntries(next.spec.parameters.map((param) => [param.key, param.default])) : {});
                   }}
-                >
-                  {models.map((entry) => (
-                    <option key={entry.id} value={entry.id}>{entry.title}</option>
-                  ))}
-                </select>
+                  options={models.map((entry) => ({ value: entry.id, label: entry.title }))}
+                  placeholder="No simulation models available"
+                />
               </div>
               {!models.length && (
                 <Note tone="info">

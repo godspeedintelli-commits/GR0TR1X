@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, FlaskConical, GitBranch, LoaderCircle, Send, Sparkles } from "lucide-react";
 import Shell from "@/components/Shell";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Note, Panel } from "@/components/ui";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 
 type Challenge = {
@@ -42,13 +45,17 @@ export default function TransferPage() {
   async function create() {
     setBusy(true);
     setError("");
+    setAgentActivity("examiner", "working");
     try {
       const challenge = await api<ActiveChallenge>("transfer", { method: "POST", action: "create", body: {} });
       setActive(challenge);
       setResult(null);
       setAnswer("");
+      setAgentActivity("examiner", "listening");
       await load();
     } catch (err) {
+      setAgentActivity("examiner", "error");
+      window.setTimeout(() => setAgentActivity("examiner", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -58,6 +65,7 @@ export default function TransferPage() {
   async function submit() {
     if (!active || !answer.trim()) return;
     setBusy(true);
+    setAgentActivity("examiner", "working");
     try {
       const graded = await api<{ score: number | null; strengths: string[]; weaknesses: string[] }>("transfer", {
         method: "POST",
@@ -65,8 +73,12 @@ export default function TransferPage() {
         body: { challengeId: active.challenge.id, answer: answer.trim() },
       });
       setResult(graded);
+      setAgentActivity("examiner", "success");
+      window.setTimeout(() => setAgentActivity("examiner", "idle"), 1800);
       await load();
     } catch (err) {
+      setAgentActivity("examiner", "error");
+      window.setTimeout(() => setAgentActivity("examiner", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -94,8 +106,15 @@ export default function TransferPage() {
 
         {error && <div className="gx-error">{error}</div>}
 
+        <AgentCompanion
+          agentId="examiner"
+          subtitle="Examiner tests whether a concept holds when you map it into an unfamiliar domain."
+          stateOverride={busy ? "working" : undefined}
+          className="mb-4"
+        />
+
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             <Panel title="Current challenge">
               {active ? (
                 <div className="gx-challenge">
@@ -145,6 +164,8 @@ export default function TransferPage() {
                         className="gx-textarea"
                         value={answer}
                         onChange={(event) => setAnswer(event.target.value)}
+                        onFocus={() => setAgentActivity("examiner", "listening")}
+                        onBlur={() => setAgentActivity("examiner", "idle")}
                         placeholder="Describe the situation, name what maps onto what, and where it fails…"
                         rows={8}
                         maxLength={12000}
@@ -195,9 +216,9 @@ export default function TransferPage() {
                 <p className="gx-muted">No transfer attempts yet.</p>
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="Why this exists">
               <ul className="gx-bullets">
                 <li>Recognition is easy; application under new constraints is not.</li>
@@ -205,7 +226,7 @@ export default function TransferPage() {
                 <li>Concepts you cannot transfer are flagged for focused teaching.</li>
               </ul>
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>

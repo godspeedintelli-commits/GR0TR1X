@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, LoaderCircle, Repeat, Sparkles } from "lucide-react";
 import Shell from "@/components/Shell";
+import AgentCompanion from "@/components/agents3d/AgentCompanion";
+import { AnimatedContent } from "@/components/reactbits";
 import { Badge, Button, EmptyState, Meter, Note, Panel } from "@/components/ui";
+import { setAgentActivity } from "@/lib/agent-events";
 import { api, relative } from "@/lib/client";
 
 type ReviewItem = {
@@ -60,11 +63,15 @@ export default function ReviewPage() {
   async function start(itemId?: string) {
     setBusy(true);
     setError("");
+    setAgentActivity("curator", "working");
     try {
       const result = await api<Active>("review", { method: "POST", action: "start", body: itemId ? { itemId } : {} });
       setActive(result);
       setAnswer("");
+      setAgentActivity("curator", "listening");
     } catch (err) {
+      setAgentActivity("curator", "error");
+      window.setTimeout(() => setAgentActivity("curator", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -74,6 +81,7 @@ export default function ReviewPage() {
   async function grade(result: "again" | "hard" | "good" | "easy") {
     if (!active) return;
     setBusy(true);
+    setAgentActivity("curator", "working");
     try {
       await api("review", {
         method: "POST",
@@ -82,8 +90,12 @@ export default function ReviewPage() {
       });
       setActive(null);
       setAnswer("");
+      setAgentActivity("curator", "success");
+      window.setTimeout(() => setAgentActivity("curator", "idle"), 1600);
       await load();
     } catch (err) {
+      setAgentActivity("curator", "error");
+      window.setTimeout(() => setAgentActivity("curator", "idle"), 1600);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -121,8 +133,15 @@ export default function ReviewPage() {
 
         {error && <div className="gx-error">{error}</div>}
 
+        <AgentCompanion
+          agentId="curator"
+          subtitle="Curator schedules active recall and grades every concept by genuine retrieval."
+          stateOverride={busy ? "working" : undefined}
+          className="mb-4"
+        />
+
         <div className="gx-columns">
-          <div className="gx-col-main">
+          <AnimatedContent className="gx-col-main" delay={0.04}>
             <Panel
               title="Due for review"
               subtitle="Concepts scheduled by your performance history"
@@ -146,6 +165,8 @@ export default function ReviewPage() {
                     className="gx-textarea"
                     value={answer}
                     onChange={(event) => setAnswer(event.target.value)}
+                    onFocus={() => setAgentActivity("curator", "listening")}
+                    onBlur={() => setAgentActivity("curator", "idle")}
                     placeholder="Answer from memory — no notes, no searching…"
                     rows={7}
                     maxLength={12000}
@@ -231,9 +252,9 @@ export default function ReviewPage() {
                 <p className="gx-muted">No mistakes recorded yet — which is a good sign.</p>
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
 
-          <div className="gx-col-side">
+          <AnimatedContent className="gx-col-side" delay={0.1}>
             <Panel title="Rotation" subtitle="Every concept keeps a schedule">
               {data?.all.length ? (
                 <ul className="gx-simple-list">
@@ -253,7 +274,7 @@ export default function ReviewPage() {
                 <p className="gx-muted">Nothing in rotation yet.</p>
               )}
             </Panel>
-          </div>
+          </AnimatedContent>
         </div>
       </div>
     </Shell>
