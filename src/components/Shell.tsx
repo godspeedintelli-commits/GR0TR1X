@@ -11,6 +11,7 @@ import {
   BrainCircuit,
   Compass,
   FlaskConical,
+  FolderOpen,
   Gauge,
   GitBranch,
   Home,
@@ -54,7 +55,8 @@ export type UserPreferences = {
 type NavItem = { href: string; label: string; icon: ReactNode; group: string; hint?: string; premium?: boolean };
 
 const NAV: NavItem[] = [
-  { href: "/", label: "Genesis", icon: <Home size={17} />, group: "Environments", hint: "Your control room" },
+  { href: "/workspaces", label: "Workspaces", icon: <FolderOpen size={17} />, group: "Workspaces", hint: "Create & manage spaces" },
+  { href: "/genesis", label: "Genesis", icon: <Home size={17} />, group: "Environments", hint: "Graphs, stats & Shared Brain" },
   { href: "/absorb", label: "Absorb", icon: <BookOpen size={17} />, group: "Environments", hint: "Where you learn" },
   { href: "/brainstorm", label: "Brainstorm", icon: <BrainCircuit size={17} />, group: "Environments", hint: "Where you think" },
   { href: "/forge", label: "Forge", icon: <HammerIcon />, group: "Environments", hint: "Where you build" },
@@ -216,7 +218,12 @@ export default function Shell({
             <div className="gx-nav-group" key={group}>
               <span className="gx-nav-group-label">{group}</span>
               {NAV.filter((item) => item.group === group).map((item) => {
-                const active = item.href === "/" ? pathname === "/" : item.href === "/agents" ? pathname === "/agents" : pathname.startsWith(item.href);
+                const active =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : item.href === "/agents"
+                      ? pathname === "/agents"
+                      : pathname.startsWith(item.href);
                 const label = item.premium ? `${item.label} — premium surface, open while testing` : item.label;
                 return (
                   <Link
@@ -301,6 +308,10 @@ export default function Shell({
           </div>
           <div className="gx-topbar-right">
             {topbarActions}
+            <Link href="/workspaces" className="gx-icon-btn" title="Open Workspace Manager">
+              <FolderOpen size={15} />
+              <span className="gx-icon-label">Workspaces</span>
+            </Link>
             <button
               type="button"
               className="gx-icon-btn"

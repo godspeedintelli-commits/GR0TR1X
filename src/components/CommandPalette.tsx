@@ -39,6 +39,7 @@ export default function CommandPalette({
   onCreateNotebook,
   onOpenInstructions,
   onExitToStart,
+  hideModules = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -48,6 +49,7 @@ export default function CommandPalette({
   onCreateNotebook?: (mode: "sources" | "blank") => void;
   onOpenInstructions?: () => void;
   onExitToStart?: () => void;
+  hideModules?: boolean;
 }) {
   const router = useRouter();
   const reduced = useReducedMotion();
@@ -107,9 +109,9 @@ export default function CommandPalette({
       items.push({
         id: "exit-start",
         group: "Active Workspace",
-        label: "Return to Starting Screen",
-        hint: "Minimal two-choice launch view",
-        icon: <Home size={14} />,
+        label: "Open Workspace Manager",
+        hint: "Manage, rename, archive or create workspaces",
+        icon: <FolderOpen size={14} />,
         run: () => {
           onOpenChange(false);
           onExitToStart();
@@ -130,20 +132,27 @@ export default function CommandPalette({
           if (onSwitchNotebook) {
             onSwitchNotebook(nb.id);
           } else {
-            router.push(`/?notebook=${encodeURIComponent(nb.id)}`);
+            router.push(`/workspaces/${encodeURIComponent(nb.id)}`);
           }
         },
       });
     }
 
-    const navTargets = [
-      { id: "nav-absorb", label: "Go to Absorb", hint: "Learn", href: "/absorb", icon: <BookOpen size={14} /> },
-      { id: "nav-brainstorm", label: "Go to Brainstorm", hint: "Think", href: "/brainstorm", icon: <BrainCircuit size={14} /> },
-      { id: "nav-forge", label: "Go to Forge", hint: "Build", href: "/forge", icon: <Hammer size={14} /> },
-      { id: "nav-sim", label: "Open Simulation Studio", hint: "Agent models", href: "/sim", icon: <FlaskConical size={14} /> },
-      { id: "nav-agents", label: "Open Agent Universe", hint: "3D specialists", href: "/agents", icon: <Wand2 size={14} /> },
-      { id: "nav-settings", label: "Open Settings", hint: "Providers & models", href: "/settings", icon: <Settings size={14} /> },
-    ];
+    const navTargets = hideModules
+      ? [
+          { id: "nav-workspaces", label: "Open Workspace Manager", hint: "Create & manage workspaces", href: "/workspaces", icon: <FolderOpen size={14} /> },
+        ]
+      : [
+          { id: "nav-start", label: "Go to Start Screen", hint: "Start blank, add sources & branches", href: "/", icon: <Plus size={14} /> },
+          { id: "nav-workspaces", label: "Open Workspace Manager", hint: "Create & manage workspaces", href: "/workspaces", icon: <FolderOpen size={14} /> },
+          { id: "nav-genesis", label: "Open Genesis", hint: "Graphs, stats & Shared Brain", href: "/genesis", icon: <Home size={14} /> },
+          { id: "nav-absorb", label: "Go to Absorb", hint: "Learn", href: "/absorb", icon: <BookOpen size={14} /> },
+          { id: "nav-brainstorm", label: "Go to Brainstorm", hint: "Think", href: "/brainstorm", icon: <BrainCircuit size={14} /> },
+          { id: "nav-forge", label: "Go to Forge", hint: "Build", href: "/forge", icon: <Hammer size={14} /> },
+          { id: "nav-sim", label: "Open Simulation Studio", hint: "Agent models", href: "/sim", icon: <FlaskConical size={14} /> },
+          { id: "nav-agents", label: "Open Agent Universe", hint: "3D specialists", href: "/agents", icon: <Wand2 size={14} /> },
+          { id: "nav-settings", label: "Open Settings", hint: "Providers & models", href: "/settings", icon: <Settings size={14} /> },
+        ];
     for (const nav of navTargets) {
       items.push({
         id: nav.id,
@@ -170,6 +179,7 @@ export default function CommandPalette({
     notebooks,
     activeNotebookId,
     query,
+    hideModules,
     onCreateNotebook,
     onOpenInstructions,
     onExitToStart,

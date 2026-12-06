@@ -783,3 +783,189 @@ export type StoryRecord = {
   updatedAt: string;
 };
 
+/* --------------------- genesis & shared brain branch tree ----------------- */
+
+export type SharedBrainSourceNode = {
+  id: string;
+  notebookId: string;
+  kind: SourceKind;
+  displayName: string;
+  sourceRef: string;
+  folder: string;
+  labels: string[];
+  selected: boolean;
+  extractionStatus: SourceExtractionStatus;
+  chunkCount: number;
+  charCount: number;
+  version: number;
+  importedRef: SessionSummaryProvenance | null;
+  updatedAt: string;
+};
+
+export type SharedBrainCanvasBranch = {
+  id: string;
+  notebookId: string | null;
+  title: string;
+  nodeCount: number;
+  edgeCount: number;
+  clusterCount: number;
+  updatedAt: string;
+};
+
+export type SharedBrainStoryBranch = {
+  id: string;
+  notebookId: string | null;
+  module: string;
+  title: string;
+  genre: string;
+  status: string;
+  chaptersCount: number;
+  updatedAt: string;
+};
+
+export type SharedBrainWorkspaceBranch = {
+  id: string;
+  title: string;
+  description: string;
+  activeModule: "absorb" | "brainstorm" | "forge";
+  archived: boolean;
+  hasCustomInstructions: boolean;
+  sourceCount: number;
+  selectedSourceCount: number;
+  readySourceCount: number;
+  sources: SharedBrainSourceNode[];
+  canvases: SharedBrainCanvasBranch[];
+  stories: SharedBrainStoryBranch[];
+  updatedAt: string;
+};
+
+export type SharedBrainDebateBranch = {
+  id: string;
+  topic: string;
+  module: string;
+  status: string;
+  execution: string;
+  roundsCount: number;
+  participantsCount: number;
+  updatedAt: string;
+};
+
+export type SharedBrainKnowledgeNode = {
+  id: string;
+  name: string;
+  domain: string;
+  status: string;
+  strength: number;
+  recognition: number;
+  explanation: number;
+  application: number;
+  transfer: number;
+  needsReview: boolean;
+  observations: number;
+  updatedAt: string;
+};
+
+export type SharedBrainKnowledgeEdge = {
+  id: string;
+  fromId: string;
+  toId: string;
+  relation: string;
+  strength: number;
+};
+
+export type SharedBrainGoalBranch = {
+  id: string;
+  title: string;
+  ambition: string;
+  status: string;
+  updatedAt: string;
+};
+
+export type SharedBrainAnalytics = {
+  masteryDistribution: {
+    strong: number;
+    known: number;
+    learning: number;
+    weak: number;
+  };
+  capabilityDimensions: {
+    recognition: number;
+    explanation: number;
+    application: number;
+    transfer: number;
+  };
+  avgStrength: number;
+  domainBreakdown: {
+    domain: string;
+    count: number;
+    avgStrength: number;
+    needsReview: number;
+  }[];
+  sourceKindBreakdown: {
+    kind: string;
+    count: number;
+    totalChunks: number;
+    totalChars: number;
+  }[];
+  activitySeries: {
+    date: string;
+    label: string;
+    events: number;
+    evidence: number;
+  }[];
+  reviewReadiness: {
+    total: number;
+    dueNow: number;
+    upcoming: number;
+    avgEase: number;
+  };
+  evidenceSummary: {
+    total: number;
+    verified: number;
+    correct: number;
+    accuracyRate: number;
+  };
+  agentActivity: {
+    agent: string;
+    runs: number;
+    avgDurationMs: number;
+  }[];
+  totalAgentRuns: number;
+};
+
+export type SharedBrainTree = {
+  summary: {
+    workspaces: number;
+    archivedWorkspaces: number;
+    workspaceSources: number;
+    readySources: number;
+    selectedSources: number;
+    absorb: number;
+    brainstorm: number;
+    forge: number;
+    simulation: number;
+    vault: number;
+    canvases: number;
+    stories: number;
+    debates: number;
+    concepts: number;
+    edges: number;
+    dueReviews: number;
+    activeGoals: number;
+    openMisconceptions: number;
+  };
+  workspaces: SharedBrainWorkspaceBranch[];
+  orphanCanvases: SharedBrainCanvasBranch[];
+  orphanStories: SharedBrainStoryBranch[];
+  memory: MemoryItem[];
+  debates: SharedBrainDebateBranch[];
+  knowledge: {
+    nodes: SharedBrainKnowledgeNode[];
+    edges: SharedBrainKnowledgeEdge[];
+    edgesCount: number;
+    openMisconceptions: number;
+    goals: SharedBrainGoalBranch[];
+  };
+  analytics: SharedBrainAnalytics;
+  maxImports: number;
+};

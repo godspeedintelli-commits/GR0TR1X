@@ -457,7 +457,7 @@ export default function NotebookWorkspace({
       <div className="gx-panel">
         <p className="gx-status-err">{error || "Notebook not found."}</p>
         <button type="button" className="gx-btn gx-btn-secondary mt-3" onClick={onExit}>
-          Back to Start
+          Back to Workspaces
         </button>
       </div>
     );
@@ -472,7 +472,7 @@ export default function NotebookWorkspace({
       <div className="gx-panel gx-notebook-bar" style={{ padding: "10px 14px" }}>
         <div className="row wrap" style={{ gap: 8 }}>
           <button type="button" className="gx-btn gx-btn-ghost" onClick={onExit}>
-            <ArrowLeft className="h-4 w-4" /> Start
+            <ArrowLeft className="h-4 w-4" /> Workspaces
           </button>
 
           <input

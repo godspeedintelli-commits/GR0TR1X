@@ -1,9 +1,43 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { absorbSessions, brainstormSessions, forgeProjects, generatedSimulations, vaultItems } from "@/db/schema";
+import {
+  absorbSessions,
+  agentRuns,
+  brainstormSessions,
+  debates,
+  events,
+  evidence,
+  forgeProjects,
+  generatedSimulations,
+  goals,
+  knowledgeEdges,
+  knowledgeNodes,
+  misconceptions,
+  notebooks,
+  notebookSources,
+  reviewItems,
+  storySessions,
+  thinkingCanvases,
+  vaultItems,
+} from "@/db/schema";
 import { parseUserRelationships, validateSpec } from "@/lib/gen-sim";
 import { getMode } from "@/lib/modes";
-import type { ChatMessage, EquationCandidate, ImportedSource, MemoryItem, MemoryKind, MemoryRef } from "@/lib/types";
+import { hasCustomWorkspaceInstructions } from "@/lib/workspace-instructions";
+import type {
+  ChatMessage,
+  EquationCandidate,
+  ImportedSource,
+  MemoryItem,
+  MemoryKind,
+  MemoryRef,
+  SharedBrainCanvasBranch,
+  SharedBrainSourceNode,
+  SharedBrainStoryBranch,
+  SharedBrainTree,
+  SharedBrainWorkspaceBranch,
+  SourceExtractionStatus,
+  SourceKind,
+} from "@/lib/types";
 
 /**
  * The shared brain. Absorb, Brainstorm, Forge and Simulation Studio all read and
@@ -353,4 +387,347 @@ export function mergeImports(existing: ImportedSource[] | undefined, incoming: I
   for (const entry of existing ?? []) map.set(`${entry.kind}:${entry.id}`, entry);
   for (const entry of incoming) map.set(`${entry.kind}:${entry.id}`, entry);
   return [...map.values()].slice(-MAX_IMPORTS);
+}
+
+function toIso(value: Date | string | null | undefined): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? new Date().toISOString() : new Date(parsed).toISOString();
+  }
+  return new Date().toISOString();
+}
+
+/**
+ * Returns the complete user-scoped Shared Brain tree across all source branches:
+ * Workspaces & uploaded/captured sources, 5 Shared Brain memory branches,
+ * Thinking Canvases, Story worlds, Agent Debates, and the Knowledge Graph.
+ */
+export async function getSharedBrainTree(userId: string): Promise<SharedBrainTree> {
+  const [
+    nbRows,
+    srcRows,
+    canvasRows,
+    storyRows,
+    debateRows,
+    nodeRows,
+    edgeRows,
+    misconceptionRows,
+    goalRows,
+    reviewRows,
+    eventRows,
+    evidenceRows,
+    agentRunRows,
+    memory,
+  ] = await Promise.all([
+    db.select().from(notebooks).where(eq(notebooks.userId, userId)).orderBy(desc(notebooks.updatedAt)).limit(60),
+    db.select().from(notebookSources).where(eq(notebookSources.userId, userId)).orderBy(desc(notebookSources.updatedAt)).limit(400),
+    db.select().from(thinkingCanvases).where(eq(thinkingCanvases.userId, userId)).orderBy(desc(thinkingCanvases.updatedAt)).limit(80),
+    db.select().from(storySessions).where(eq(storySessions.userId, userId)).orderBy(desc(storySessions.updatedAt)).limit(80),
+    db.select().from(debates).where(eq(debates.userId, userId)).orderBy(desc(debates.updatedAt)).limit(60),
+    db.select().from(knowledgeNodes).where(eq(knowledgeNodes.userId, userId)).orderBy(desc(knowledgeNodes.updatedAt)).limit(120),
+    db.select().from(knowledgeEdges).where(eq(knowledgeEdges.userId, userId)),
+    db.select().from(misconceptions).where(eq(misconceptions.userId, userId)),
+    db.select().from(goals).where(eq(goals.userId, userId)).orderBy(desc(goals.updatedAt)).limit(40),
+    db.select().from(reviewItems).where(eq(reviewItems.userId, userId)),
+    db.select().from(events).where(eq(events.userId, userId)).orderBy(desc(events.createdAt)).limit(250),
+    db.select().from(evidence).where(eq(evidence.userId, userId)).orderBy(desc(evidence.createdAt)).limit(250),
+    db.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(desc(agentRuns.createdAt)).limit(150),
+    listMemoryItems(userId, { limit: 150 }),
+  ]);
+
+  const sourcesByNb = new Map<string, SharedBrainSourceNode[]>();
+  let readySources = 0;
+  let selectedSources = 0;
+  for (const s of srcRows) {
+    if (s.extractionStatus === "ready") readySources += 1;
+    if (s.selected && s.extractionStatus === "ready") selectedSources += 1;
+    const list = sourcesByNb.get(s.notebookId) ?? [];
+    list.push({
+      id: s.id,
+      notebookId: s.notebookId,
+      kind: (s.kind || "text") as SourceKind,
+      displayName: s.displayName,
+      sourceRef: s.sourceRef,
+      folder: s.folder || "",
+      labels: Array.isArray(s.labels) ? s.labels : [],
+      selected: Boolean(s.selected),
+      extractionStatus: (s.extractionStatus || "ready") as SourceExtractionStatus,
+      chunkCount: Array.isArray(s.chunks) ? s.chunks.length : 0,
+      charCount: typeof s.content === "string" ? s.content.length : 0,
+      version: s.version ?? 1,
+      importedRef: s.importedRef ?? null,
+      updatedAt: toIso(s.updatedAt),
+    });
+    sourcesByNb.set(s.notebookId, list);
+  }
+
+  const canvasesByNb = new Map<string, SharedBrainCanvasBranch[]>();
+  const orphanCanvases: SharedBrainCanvasBranch[] = [];
+  const nbIds = new Set(nbRows.map((nb) => nb.id));
+
+  for (const c of canvasRows) {
+    const branch: SharedBrainCanvasBranch = {
+      id: c.id,
+      notebookId: c.notebookId ?? null,
+      title: c.title || "Thinking Canvas",
+      nodeCount: Array.isArray(c.nodes) ? c.nodes.length : 0,
+      edgeCount: Array.isArray(c.edges) ? c.edges.length : 0,
+      clusterCount: Array.isArray(c.clusters) ? c.clusters.length : 0,
+      updatedAt: toIso(c.updatedAt),
+    };
+    if (c.notebookId && nbIds.has(c.notebookId)) {
+      const list = canvasesByNb.get(c.notebookId) ?? [];
+      list.push(branch);
+      canvasesByNb.set(c.notebookId, list);
+    } else {
+      orphanCanvases.push(branch);
+    }
+  }
+
+  const storiesByNb = new Map<string, SharedBrainStoryBranch[]>();
+  const orphanStories: SharedBrainStoryBranch[] = [];
+  for (const st of storyRows) {
+    const branch: SharedBrainStoryBranch = {
+      id: st.id,
+      notebookId: st.notebookId ?? null,
+      module: st.module || "brainstorm",
+      title: st.title,
+      genre: st.genre || "mystery",
+      status: st.status || "active",
+      chaptersCount: Array.isArray(st.chapters) ? st.chapters.length : 0,
+      updatedAt: toIso(st.updatedAt),
+    };
+    if (st.notebookId && nbIds.has(st.notebookId)) {
+      const list = storiesByNb.get(st.notebookId) ?? [];
+      list.push(branch);
+      storiesByNb.set(st.notebookId, list);
+    } else {
+      orphanStories.push(branch);
+    }
+  }
+
+  const workspaces: SharedBrainWorkspaceBranch[] = nbRows.map((nb) => {
+    const nbSources = sourcesByNb.get(nb.id) ?? [];
+    const activeModule = nb.activeModule === "brainstorm" || nb.activeModule === "forge" ? nb.activeModule : "absorb";
+    return {
+      id: nb.id,
+      title: nb.title,
+      description: nb.description || "",
+      activeModule,
+      archived: Boolean(nb.archived),
+      hasCustomInstructions: hasCustomWorkspaceInstructions(nb.instructions),
+      sourceCount: nbSources.length,
+      selectedSourceCount: nbSources.filter((s) => s.selected && s.extractionStatus === "ready").length,
+      readySourceCount: nbSources.filter((s) => s.extractionStatus === "ready").length,
+      sources: nbSources,
+      canvases: canvasesByNb.get(nb.id) ?? [],
+      stories: storiesByNb.get(nb.id) ?? [],
+      updatedAt: toIso(nb.updatedAt),
+    };
+  });
+
+  const countByKind = (kind: MemoryKind) => memory.filter((item) => item.kind === kind).length;
+  const now = Date.now();
+  const dueReviews = reviewRows.filter((item) => new Date(item.dueAt).getTime() <= now).length;
+  const openMisconceptions = misconceptionRows.filter((item) => !item.corrected).length;
+  const activeGoals = goalRows.filter((g) => g.status === "active").length;
+
+  // Real analytics aggregations
+  const masteryDistribution = {
+    strong: nodeRows.filter((n) => n.status === "strong").length,
+    known: nodeRows.filter((n) => n.status === "known").length,
+    learning: nodeRows.filter((n) => n.status === "learning").length,
+    weak: nodeRows.filter((n) => n.status === "weak").length,
+  };
+
+  const nodeCount = nodeRows.length;
+  const avgOf = (pick: (n: (typeof nodeRows)[number]) => number) =>
+    nodeCount ? Number((nodeRows.reduce((acc, n) => acc + Number(pick(n) ?? 0), 0) / nodeCount).toFixed(3)) : 0;
+
+  const capabilityDimensions = {
+    recognition: avgOf((n) => n.recognition),
+    explanation: avgOf((n) => n.explanation),
+    application: avgOf((n) => n.application),
+    transfer: avgOf((n) => n.transfer),
+  };
+  const avgStrength = avgOf((n) => n.strength);
+
+  const domainMap = new Map<string, { count: number; totalStrength: number; needsReview: number }>();
+  for (const n of nodeRows) {
+    const dom = (n.domain || "general").trim() || "general";
+    const cur = domainMap.get(dom) ?? { count: 0, totalStrength: 0, needsReview: 0 };
+    cur.count += 1;
+    cur.totalStrength += Number(n.strength ?? 0);
+    if (n.needsReview) cur.needsReview += 1;
+    domainMap.set(dom, cur);
+  }
+  const domainBreakdown = [...domainMap.entries()]
+    .map(([domain, val]) => ({
+      domain,
+      count: val.count,
+      avgStrength: Number((val.totalStrength / val.count).toFixed(3)),
+      needsReview: val.needsReview,
+    }))
+    .sort((a, b) => b.count - a.count || b.avgStrength - a.avgStrength)
+    .slice(0, 8);
+
+  const kindMap = new Map<string, { count: number; totalChunks: number; totalChars: number }>();
+  for (const s of srcRows) {
+    const kind = (s.kind || "text").trim() || "text";
+    const cur = kindMap.get(kind) ?? { count: 0, totalChunks: 0, totalChars: 0 };
+    cur.count += 1;
+    cur.totalChunks += Array.isArray(s.chunks) ? s.chunks.length : 0;
+    cur.totalChars += typeof s.content === "string" ? s.content.length : 0;
+    kindMap.set(kind, cur);
+  }
+  const sourceKindBreakdown = [...kindMap.entries()]
+    .map(([kind, val]) => ({ kind, ...val }))
+    .sort((a, b) => b.count - a.count);
+
+  const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+  const activitySeries: { date: string; label: string; events: number; evidence: number }[] = [];
+  const dayBuckets = new Map<string, { events: number; evidence: number }>();
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const d = new Date(now - offset * 86_400_000);
+    const key = dayKey(d);
+    const label = d.toLocaleDateString("en-US", { weekday: "short" });
+    dayBuckets.set(key, { events: 0, evidence: 0 });
+    activitySeries.push({ date: key, label, events: 0, evidence: 0 });
+  }
+  for (const ev of eventRows) {
+    const k = dayKey(new Date(toIso(ev.createdAt)));
+    const bucket = dayBuckets.get(k);
+    if (bucket) bucket.events += 1;
+  }
+  for (const ev of evidenceRows) {
+    const k = dayKey(new Date(toIso(ev.createdAt)));
+    const bucket = dayBuckets.get(k);
+    if (bucket) bucket.evidence += 1;
+  }
+  for (const entry of activitySeries) {
+    const bucket = dayBuckets.get(entry.date);
+    if (bucket) {
+      entry.events = bucket.events;
+      entry.evidence = bucket.evidence;
+    }
+  }
+
+  const avgEase = reviewRows.length
+    ? Number((reviewRows.reduce((acc, r) => acc + Number(r.ease ?? 2.5), 0) / reviewRows.length).toFixed(2))
+    : 0;
+  const verifiedEvidence = evidenceRows.filter((e) => e.verified);
+  const correctEvidence = verifiedEvidence.filter((e) => e.correct);
+  const accuracyRate = verifiedEvidence.length
+    ? Number((correctEvidence.length / verifiedEvidence.length).toFixed(3))
+    : 0;
+
+  const agentMap = new Map<string, { runs: number; totalMs: number }>();
+  for (const run of agentRunRows) {
+    const key = run.agent || "orchestrator";
+    const cur = agentMap.get(key) ?? { runs: 0, totalMs: 0 };
+    cur.runs += 1;
+    cur.totalMs += Number(run.durationMs ?? 0);
+    agentMap.set(key, cur);
+  }
+  const agentActivity = [...agentMap.entries()]
+    .map(([agent, val]) => ({
+      agent,
+      runs: val.runs,
+      avgDurationMs: Math.round(val.totalMs / val.runs),
+    }))
+    .sort((a, b) => b.runs - a.runs)
+    .slice(0, 6);
+
+  return {
+    summary: {
+      workspaces: workspaces.filter((w) => !w.archived).length,
+      archivedWorkspaces: workspaces.filter((w) => w.archived).length,
+      workspaceSources: srcRows.length,
+      readySources,
+      selectedSources,
+      absorb: countByKind("absorb"),
+      brainstorm: countByKind("brainstorm"),
+      forge: countByKind("forge"),
+      simulation: countByKind("simulation"),
+      vault: countByKind("vault"),
+      canvases: canvasRows.length,
+      stories: storyRows.length,
+      debates: debateRows.length,
+      concepts: nodeRows.length,
+      edges: edgeRows.length,
+      dueReviews,
+      activeGoals,
+      openMisconceptions,
+    },
+    workspaces,
+    orphanCanvases,
+    orphanStories,
+    memory,
+    debates: debateRows.map((d) => ({
+      id: d.id,
+      topic: d.topic,
+      module: d.module,
+      status: d.status,
+      execution: d.execution,
+      roundsCount: Array.isArray(d.rounds) ? d.rounds.length : 0,
+      participantsCount: Array.isArray(d.participants) ? d.participants.length : 0,
+      updatedAt: toIso(d.updatedAt),
+    })),
+    knowledge: {
+      nodes: nodeRows.map((n) => ({
+        id: n.id,
+        name: n.name,
+        domain: n.domain || "general",
+        status: n.status || "learning",
+        strength: Number(n.strength ?? 0),
+        recognition: Number(n.recognition ?? 0),
+        explanation: Number(n.explanation ?? 0),
+        application: Number(n.application ?? 0),
+        transfer: Number(n.transfer ?? 0),
+        needsReview: Boolean(n.needsReview),
+        observations: Number(n.observations ?? 0),
+        updatedAt: toIso(n.updatedAt),
+      })),
+      edges: edgeRows.map((e) => ({
+        id: e.id,
+        fromId: e.fromId,
+        toId: e.toId,
+        relation: e.relation || "related-to",
+        strength: Number(e.strength ?? 1),
+      })),
+      edgesCount: edgeRows.length,
+      openMisconceptions,
+      goals: goalRows.map((g) => ({
+        id: g.id,
+        title: g.title,
+        ambition: g.ambition || "",
+        status: g.status || "active",
+        updatedAt: toIso(g.updatedAt),
+      })),
+    },
+    analytics: {
+      masteryDistribution,
+      capabilityDimensions,
+      avgStrength,
+      domainBreakdown,
+      sourceKindBreakdown,
+      activitySeries,
+      reviewReadiness: {
+        total: reviewRows.length,
+        dueNow: dueReviews,
+        upcoming: Math.max(0, reviewRows.length - dueReviews),
+        avgEase,
+      },
+      evidenceSummary: {
+        total: evidenceRows.length,
+        verified: verifiedEvidence.length,
+        correct: correctEvidence.length,
+        accuracyRate,
+      },
+      agentActivity,
+      totalAgentRuns: agentRunRows.length,
+    },
+    maxImports: MAX_IMPORTS,
+  };
 }

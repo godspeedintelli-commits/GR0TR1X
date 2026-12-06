@@ -19,15 +19,17 @@ export default function HomeClient({
   initialNotebookId = null,
   initialModule = null,
   initialProjectId = null,
+  initialOpenAddModal = false,
 }: {
   initialNotebookId?: string | null;
   initialModule?: string | null;
   initialProjectId?: string | null;
+  initialOpenAddModal?: boolean;
 }) {
   const { adoptFromAccount } = useAppearance();
   const [notebooks, setNotebooks] = useState<NotebookRecord[]>([]);
   const [activeNotebookId, setActiveNotebookId] = useState<string | null>(initialNotebookId);
-  const [openAddModal, setOpenAddModal] = useState(false);
+  const [openAddModal, setOpenAddModal] = useState(initialOpenAddModal);
   const [creatingMode, setCreatingMode] = useState<"sources" | "blank" | null>(null);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);

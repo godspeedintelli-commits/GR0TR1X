@@ -60,7 +60,17 @@ import {
 } from "@/lib/sim-agents";
 import type { SimDirectorPlan, SimDomainAnalysis, SimLearningMessage, SimVersionSnapshot, ImportedSource, MemoryKind } from "@/lib/types";
 import type { SharedContext } from "@/lib/sim-agents";
-import { MAX_IMPORTS, MEMORY_KINDS, MemoryError, listMemoryItems, loadImportedSources, memoryBlock, mergeImports, parseRefs } from "@/lib/shared-memory";
+import {
+  MAX_IMPORTS,
+  MEMORY_KINDS,
+  MemoryError,
+  getSharedBrainTree,
+  listMemoryItems,
+  loadImportedSources,
+  memoryBlock,
+  mergeImports,
+  parseRefs,
+} from "@/lib/shared-memory";
 import {
   buildSelectedSourcesContext,
   buildSessionSummarySnapshot,
@@ -284,6 +294,9 @@ async function sharedContextFor(ctx: Ctx, imports: ImportedSource[], workspaceDi
 }
 
 async function brainRoute(ctx: Ctx) {
+  if (ctx.action === "branches") {
+    return getSharedBrainTree(ctx.user.id);
+  }
   if (ctx.action === "preview") {
     const imports = await resolveImports(ctx, ctx.body.refs);
     return { sources: imports, characters: memoryBlock(imports).length, max: MAX_IMPORTS };

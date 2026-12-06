@@ -82,7 +82,7 @@ export default function PremiumGate({
               <button className="gx-btn gx-btn-primary" disabled title="Billing is not configured in this build">
                 <Sparkles size={15} /> Upgrade (not configured)
               </button>
-              <Link href="/" className="gx-btn gx-btn-ghost">
+              <Link href="/genesis" className="gx-btn gx-btn-ghost">
                 Back to Genesis <ArrowRight size={15} />
               </Link>
             </div>

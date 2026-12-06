@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db, pool } from "../src/db/index";
-import { notebooks, users } from "../src/db/schema";
+import { absorbSessions, brainstormSessions, knowledgeNodes, notebooks, users, vaultItems } from "../src/db/schema";
 import {
   compileWorkspaceDirective,
   createInstructionSnapshot,
@@ -12,7 +12,7 @@ import {
 import { dispatch } from "../src/lib/api/handlers";
 import { handleDebate } from "../src/lib/api/debate-handlers";
 import type { DebateRecord } from "../src/lib/debate-types";
-import type { NotebookRecord } from "../src/lib/types";
+import type { NotebookRecord, SharedBrainTree } from "../src/lib/types";
 
 test("workspace instructions normalization, directive compilation, and snapshot history", () => {
   const raw = {
@@ -231,6 +231,148 @@ test("workspace persistence, snapshots, restore, archive filtering, and user iso
   }
 });
 
+test("shared brain branches endpoint surfaces all source branches with strict ownership isolation", async () => {
+  const createdUserIds: string[] = [];
+  try {
+    const [owner] = await db
+      .insert(users)
+      .values({
+        email: `brain-owner-${crypto.randomUUID()}@test.invalid`,
+        passwordHash: "not-a-login",
+        displayName: "Brain Owner",
+        plan: "premium",
+      })
+      .returning();
+    createdUserIds.push(owner.id);
+
+    const [stranger] = await db
+      .insert(users)
+      .values({
+        email: `brain-stranger-${crypto.randomUUID()}@test.invalid`,
+        passwordHash: "not-a-login",
+        displayName: "Brain Stranger",
+        plan: "premium",
+      })
+      .returning();
+    createdUserIds.push(stranger.id);
+
+    const callAs = (
+      user: typeof users.$inferSelect,
+      resource: string,
+      action: string,
+      body: Record<string, unknown> = {},
+    ) =>
+      dispatch({
+        user,
+        resource,
+        action,
+        id: "",
+        body,
+        query: new URLSearchParams(),
+        method: action ? "POST" : "GET",
+      });
+
+    // Seed Shared Brain memory across Absorb, Brainstorm, Vault, and Knowledge Graph
+    const [lesson] = await db
+      .insert(absorbSessions)
+      .values({
+        userId: owner.id,
+        topic: "Bayesian Updating",
+        goal: "Derive posterior odds from priors and likelihoods",
+        mode: "intuitive",
+        discovery: null,
+        messages: [{ id: "m1", role: "user", text: "P(H|D) = P(D|H) * P(H) / P(D)", createdAt: new Date().toISOString() }],
+        controls: { difficulty: 3, depth: 3, length: 3, examples: 2, visuals: true, socratic: true, practice: 3, style: "clear" },
+        sources: [],
+        concepts: ["Bayes Theorem"],
+      })
+      .returning();
+
+    await db.insert(brainstormSessions).values({
+      userId: owner.id,
+      mode: "sparring",
+      title: "Prior Sensitivity Check",
+      problem: "When do weak priors dominate sparse evidence?",
+      steps: [],
+      messages: [],
+      notes: { known: [], assumptions: [], discoveries: [], corrections: [], questions: [] },
+      findings: [],
+    });
+
+    await db.insert(vaultItems).values({
+      userId: owner.id,
+      kind: "discovery",
+      title: "Odds Form Shortcut",
+      body: "Posterior odds = prior odds * Bayes factor",
+      tags: ["probability"],
+      source: "absorb",
+    });
+
+    await db.insert(knowledgeNodes).values({
+      userId: owner.id,
+      name: "Bayes Theorem",
+      domain: "probability",
+      strength: 0.72,
+      status: "known",
+      needsReview: false,
+    });
+
+    // Create a workspace, attach a foldered text source AND import the Absorb lesson from Shared Brain
+    const { notebook } = (await callAs(owner, "notebooks", "create", {
+      title: "Inference Lab",
+      activeModule: "absorb",
+    })) as { notebook: NotebookRecord };
+
+    await callAs(owner, "sources", "add-text", {
+      notebookId: notebook.id,
+      title: "Likelihood Notes",
+      content: "Likelihood ratio measures evidence strength across competing hypotheses.",
+      folder: "Reading",
+      labels: ["core"],
+    });
+
+    await callAs(owner, "sources", "import-sessions", {
+      notebookId: notebook.id,
+      refs: [{ kind: "absorb", id: lesson.id }],
+      folder: "Shared Brain",
+    });
+
+    const tree = (await callAs(owner, "brain", "branches")) as SharedBrainTree;
+    assert.equal(tree.summary.workspaces, 1);
+    assert.equal(tree.summary.workspaceSources, 2);
+    assert.equal(tree.summary.absorb, 1);
+    assert.equal(tree.summary.brainstorm, 1);
+    assert.equal(tree.summary.vault, 1);
+    assert.equal(tree.summary.concepts, 1);
+    assert.equal(tree.analytics.masteryDistribution.known, 1);
+    assert.equal(tree.analytics.domainBreakdown[0]?.domain, "probability");
+    assert.equal(tree.analytics.activitySeries.length, 7);
+    assert(Array.isArray(tree.knowledge.edges));
+    assert(tree.analytics.sourceKindBreakdown.some((k) => k.kind === "text" && k.count === 1));
+    assert(tree.analytics.sourceKindBreakdown.some((k) => k.kind === "session-summary" && k.count === 1));
+
+    const ws = tree.workspaces.find((w) => w.id === notebook.id);
+    assert(ws, "Expected created workspace in branches tree");
+    assert.equal(ws.sources.length, 2);
+    assert(ws.sources.some((s) => s.folder === "Reading" && s.displayName === "Likelihood Notes"));
+    const imported = ws.sources.find((s) => s.folder === "Shared Brain" && s.importedRef?.id === lesson.id);
+    assert(imported, "Expected Shared Brain imported session source with provenance");
+    assert.equal(imported.importedRef?.kind, "absorb");
+
+    // Stranger receives empty tree with zero leakage
+    const strangerTree = (await callAs(stranger, "brain", "branches")) as SharedBrainTree;
+    assert.equal(strangerTree.summary.workspaces, 0);
+    assert.equal(strangerTree.summary.workspaceSources, 0);
+    assert.equal(strangerTree.memory.length, 0);
+    assert.equal(strangerTree.knowledge.nodes.length, 0);
+  } finally {
+    for (const id of createdUserIds) {
+      await db.delete(users).where(eq(users.id, id));
+    }
+  }
+});
+
 after(async () => {
   if (pool) await pool.end();
 });
+

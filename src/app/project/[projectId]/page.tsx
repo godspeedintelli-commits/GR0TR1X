@@ -209,13 +209,13 @@ export default function ProjectPage() {
           </Link>
           <Badge tone={project.status === "active" ? "good" : "warn"}>{project.status}</Badge>
           <span className="spacer" />
-          <Link href={`/?module=absorb&projectId=${project.id}`} className="gx-btn gx-btn-secondary">
+          <Link href={`/workspaces?module=absorb&projectId=${project.id}`} className="gx-btn gx-btn-secondary">
             <BookOpen className="h-4 w-4" /> Open in Absorb
           </Link>
-          <Link href={`/?module=brainstorm&projectId=${project.id}`} className="gx-btn gx-btn-secondary">
+          <Link href={`/workspaces?module=brainstorm&projectId=${project.id}`} className="gx-btn gx-btn-secondary">
             <BrainCircuit className="h-4 w-4" /> Open in Brainstorm
           </Link>
-          <Link href={`/?module=forge&projectId=${project.id}`} className="gx-btn gx-btn-primary">
+          <Link href={`/workspaces?module=forge&projectId=${project.id}`} className="gx-btn gx-btn-primary">
             <Hammer className="h-4 w-4" /> Open in Forge
           </Link>
         </div>
